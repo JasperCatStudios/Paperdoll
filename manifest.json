@@ -1,0 +1,13 @@
+{
+    "display_name": "Paperdoll",
+    "loading_order": 110,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "JasperCatStudios",
+    "version": "0.1.0",
+    "homePage": "https://github.com/JasperCatStudios/Paperdoll",
+    "auto_update": false,
+    "description": "Cut-out puppets for WorldKit's scene sprites: rigged characters breathe, wave and dance, and hug, hold hands or dance together on pair tags."
+}

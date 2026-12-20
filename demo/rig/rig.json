@@ -1,0 +1,175 @@
+{
+  "paperdoll": 1,
+  "name": "Pip",
+  "size": [
+    832,
+    1216
+  ],
+  "facing": "right",
+  "source": "see-through",
+  "joints": {
+    "nose": [
+      440.0,
+      178.0
+    ],
+    "neck": [
+      410.0,
+      282.0
+    ],
+    "shoulder_R": [
+      325.0,
+      298.0
+    ],
+    "elbow_R": [
+      268.0,
+      462.0
+    ],
+    "wrist_R": [
+      210.0,
+      615.0
+    ],
+    "shoulder_L": [
+      476.0,
+      292.0
+    ],
+    "elbow_L": [
+      520.0,
+      458.0
+    ],
+    "wrist_L": [
+      560.0,
+      610.0
+    ],
+    "hip_R": [
+      368.0,
+      612.0
+    ],
+    "knee_R": [
+      352.0,
+      862.0
+    ],
+    "ankle_R": [
+      335.0,
+      1110.0
+    ],
+    "hip_L": [
+      452.0,
+      608.0
+    ],
+    "knee_L": [
+      470.0,
+      856.0
+    ],
+    "ankle_L": [
+      488.0,
+      1100.0
+    ]
+  },
+  "anchors": {
+    "head_top": [
+      440.0,
+      63.0
+    ]
+  },
+  "parts": [
+    {
+      "name": "hair_back",
+      "file": "hair_back.png",
+      "offset": [
+        321,
+        63
+      ],
+      "bone": "head"
+    },
+    {
+      "name": "arm_far_upper",
+      "file": "arm_far_upper.png",
+      "offset": [
+        450,
+        285
+      ],
+      "bone": "upper_arm_L"
+    },
+    {
+      "name": "arm_far_lower",
+      "file": "arm_far_lower.png",
+      "offset": [
+        491,
+        426
+      ],
+      "bone": "forearm_L"
+    },
+    {
+      "name": "leg_far",
+      "file": "leg_far.png",
+      "offset": [
+        427,
+        583
+      ],
+      "bone": "thigh_L"
+    },
+    {
+      "name": "leg_near",
+      "file": "leg_near.png",
+      "offset": [
+        306,
+        587
+      ],
+      "bone": "thigh_R"
+    },
+    {
+      "name": "torso",
+      "file": "torso.png",
+      "offset": [
+        170,
+        237
+      ],
+      "bone": "torso"
+    },
+    {
+      "name": "head",
+      "file": "head.png",
+      "offset": [
+        327,
+        81
+      ],
+      "bone": "head"
+    },
+    {
+      "name": "hair_front",
+      "file": "hair_front.png",
+      "offset": [
+        333,
+        59
+      ],
+      "bone": "head"
+    },
+    {
+      "name": "arm_near_upper",
+      "file": "arm_near_upper.png",
+      "offset": [
+        240,
+        290
+      ],
+      "bone": "upper_arm_R"
+    },
+    {
+      "name": "arm_near_lower",
+      "file": "arm_near_lower.png",
+      "offset": [
+        172,
+        430
+      ],
+      "bone": "forearm_R"
+    }
+  ],
+  "face": {
+    "box": [
+      318,
+      72,
+      184,
+      182
+    ],
+    "mask": "face_mask.png"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "paperdoll_clip": 1,
+  "clip": "wave",
+  "title": "Wave",
+  "aliases": [
+    "waves",
+    "waving",
+    "greet",
+    "hello",
+    "hi"
+  ],
+  "seconds": 2.4,
+  "loop": false,
+  "solo": [
+    {
+      "t": 0,
+      "upper_arm_L": 0,
+      "forearm_L": 0,
+      "head": 0,
+      "root_rot": 0
+    },
+    {
+      "t": 0.45,
+      "upper_arm_L": -105,
+      "forearm_L": -25,
+      "head": -4,
+      "root_rot": -1.5
+    },
+    {
+      "t": 0.75,
+      "forearm_L": 15
+    },
+    {
+      "t": 1.05,
+      "forearm_L": -25
+    },
+    {
+      "t": 1.35,
+      "forearm_L": 15
+    },
+    {
+      "t": 1.65,
+      "forearm_L": -25,
+      "upper_arm_L": -105,
+      "head": -4,
+      "root_rot": -1.5
+    },
+    {
+      "t": 2.4,
+      "upper_arm_L": 0,
+      "forearm_L": 0,
+      "head": 0,
+      "root_rot": 0
+    }
+  ]
+}

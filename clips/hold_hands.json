@@ -1,0 +1,20 @@
+{
+  "paperdoll_clip": 1,
+  "clip": "hold_hands",
+  "title": "Holding hands",
+  "aliases": ["handhold", "hand_hold", "holding_hands", "hand_holding", "hold_hand", "hands"],
+  "seconds": 1.2,
+  "loop": false,
+  "lead": [
+    { "t": 0,   "reach_hand_L": 0, "head": 0 },
+    { "t": 1.2, "reach_hand_L": 1, "head": 3, "root_x": 0.01 }
+  ],
+  "follow": [
+    { "t": 0,   "reach_hand_L": 0, "head": 0 },
+    { "t": 1.2, "reach_hand_L": 1, "head": 3, "root_x": 0.01 }
+  ],
+  "targets": {
+    "lead":   { "hand_L": "partner.hand_L" },
+    "follow": { "hand_L": "partner.hand_L" }
+  }
+}

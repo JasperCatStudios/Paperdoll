@@ -1,0 +1,81 @@
+{
+  "paperdoll_clip": 1,
+  "clip": "side_hug",
+  "title": "Side hug",
+  "aliases": [
+    "hug",
+    "hugs",
+    "hugging",
+    "arm_around",
+    "cuddle"
+  ],
+  "seconds": 1.6,
+  "loop": false,
+  "lead": [
+    {
+      "t": 0,
+      "root_x": 0,
+      "root_rot": 0,
+      "head": 0,
+      "reach_hand_L": 0
+    },
+    {
+      "t": 1.0,
+      "root_x": 0.035,
+      "root_rot": 4,
+      "head": 6,
+      "reach_hand_L": 1
+    },
+    {
+      "t": 1.6,
+      "root_x": 0.035,
+      "root_rot": 4,
+      "head": 7,
+      "reach_hand_L": 1
+    }
+  ],
+  "follow": [
+    {
+      "t": 0,
+      "root_x": 0,
+      "root_rot": 0,
+      "head": 0,
+      "reach_hand_L": 0
+    },
+    {
+      "t": 0.6,
+      "root_x": 0,
+      "root_rot": 0,
+      "head": 0,
+      "reach_hand_L": 0
+    },
+    {
+      "t": 1.4,
+      "root_x": 0.025,
+      "root_rot": 4,
+      "head": 10,
+      "reach_hand_L": 0.8
+    },
+    {
+      "t": 1.6,
+      "root_x": 0.025,
+      "root_rot": 4,
+      "head": 10,
+      "reach_hand_L": 0.8
+    }
+  ],
+  "targets": {
+    "lead": {
+      "hand_L": "partner.shoulder_R"
+    },
+    "follow": {
+      "hand_L": "partner.waist"
+    }
+  },
+  "layers": {
+    "lead": {
+      "arm_far_upper": "behind_partner",
+      "arm_far_lower": "behind_partner"
+    }
+  }
+}

@@ -1,0 +1,761 @@
+{
+ "last_node_id": 14,
+ "last_link_id": 18,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "MarkdownNote",
+   "pos": [
+    -460,
+    0
+   ],
+   "size": [
+    420,
+    620
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "MarkdownNote"
+   },
+   "widgets_values": [
+    "## Paperdoll step 1: the master picture\n\nOne full-body neutral picture per character, in the shared Paperdoll pose. Everything else (expressions, the body parts) is made from it.\n\n1. Copy `paperdoll-pose-three-quarter-right-832x1216.png` from the repo's `workflow/poses/` into `ComfyUI/input/` and pick it in **Load pose**.\n2. Pick your SDXL checkpoint. If the character has a LoRA, select the **LoRA** node and press Ctrl+B to switch it on.\n3. Add the character's own description at the start of the positive prompt. Leave the pose words after it.\n4. ControlNet: an SDXL OpenPose model such as xinsir/controlnet-openpose-sdxl-1.0 (Apache-2.0) in `models/controlnet/`. Strength 0.8 to 1.0; lower it if the art turns stiff.\n5. Run. Check the **DWPose check** preview: its skeleton should sit close to the pose file.\n\nKeep the saved picture as the character's master. Sampler settings are a start: use what suits your checkpoint.\n\nChecklist: both arms clear of the body with a gap under each armpit; hair behind the shoulders; no cape or wide sleeve across the body; top of the hair and both feet inside the picture; flat light grey background."
+   ],
+   "title": "Read me",
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 2,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    360,
+    100
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ]
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      2
+     ]
+    },
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      9,
+      15
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "your-sdxl-checkpoint.safetensors"
+   ],
+   "title": "Load SDXL checkpoint"
+  },
+  {
+   "id": 3,
+   "type": "LoraLoader",
+   "pos": [
+    0,
+    150
+   ],
+   "size": [
+    360,
+    130
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 4,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      10
+     ]
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      3,
+      4
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoader"
+   },
+   "widgets_values": [
+    "your-character-lora.safetensors",
+    0.8,
+    0.8
+   ],
+   "title": "LoRA (off: Ctrl+B to switch on)"
+  },
+  {
+   "id": 4,
+   "type": "CLIPTextEncode",
+   "pos": [
+    400,
+    0
+   ],
+   "size": [
+    420,
+    220
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "YOUR CHARACTER DESCRIPTION HERE, full body, standing, a-pose, arms relaxed slightly away from the body, open hands, legs slightly apart, feet flat, body turned slightly to the right, looking at viewer, neutral expression, mouth closed, hair behind the shoulders, plain light grey background, simple background, even lighting"
+   ],
+   "title": "Positive: character + pose words",
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 5,
+   "type": "CLIPTextEncode",
+   "pos": [
+    400,
+    260
+   ],
+   "size": [
+    420,
+    180
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "crossed arms, hands on hips, hands in pockets, arms behind back, holding object, weapon, bag, cape, cloak, shawl, hair over arms, hair over shoulders, sitting, dynamic pose, from side, from behind, cropped, close-up, out of frame, floor shadow, motion blur, extra arms, extra hands, lowres, blurry, watermark, text"
+   ],
+   "title": "Negative",
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 6,
+   "type": "LoadImage",
+   "pos": [
+    0,
+    330
+   ],
+   "size": [
+    360,
+    420
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      8
+     ]
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "paperdoll-pose-three-quarter-right-832x1216.png",
+    "image"
+   ],
+   "title": "Load pose (Paperdoll standard pose)"
+  },
+  {
+   "id": 7,
+   "type": "ControlNetLoader",
+   "pos": [
+    400,
+    480
+   ],
+   "size": [
+    420,
+    60
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "CONTROL_NET",
+     "type": "CONTROL_NET",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ControlNetLoader"
+   },
+   "widgets_values": [
+    "controlnet-openpose-sdxl-1.0-xinsir.safetensors"
+   ],
+   "title": "Load OpenPose ControlNet (SDXL)"
+  },
+  {
+   "id": 8,
+   "type": "ControlNetApplyAdvanced",
+   "pos": [
+    860,
+    0
+   ],
+   "size": [
+    320,
+    190
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 5
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 6
+    },
+    {
+     "name": "control_net",
+     "type": "CONTROL_NET",
+     "link": 7
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 8
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "shape": 7,
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ControlNetApplyAdvanced"
+   },
+   "widgets_values": [
+    0.9,
+    0.0,
+    1.0
+   ],
+   "title": "Apply pose"
+  },
+  {
+   "id": 9,
+   "type": "EmptyLatentImage",
+   "pos": [
+    860,
+    240
+   ],
+   "size": [
+    320,
+    110
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyLatentImage"
+   },
+   "widgets_values": [
+    832,
+    1216,
+    1
+   ],
+   "title": "832 x 1216 (keep this size)"
+  },
+  {
+   "id": 10,
+   "type": "KSampler",
+   "pos": [
+    1220,
+    0
+   ],
+   "size": [
+    320,
+    270
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 10
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 11
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 12
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    123456789,
+    "fixed",
+    30,
+    6.0,
+    "dpmpp_2m",
+    "karras",
+    1.0
+   ]
+  },
+  {
+   "id": 11,
+   "type": "VAEDecode",
+   "pos": [
+    1220,
+    320
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 14
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      16,
+      17
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 12,
+   "type": "SaveImage",
+   "pos": [
+    1580,
+    0
+   ],
+   "size": [
+    420,
+    640
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 16
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "Paperdoll/master/character-master"
+   ],
+   "title": "Save master (rename it CharacterName-master.png)"
+  },
+  {
+   "id": 13,
+   "type": "DWPreprocessor",
+   "pos": [
+    1220,
+    420
+   ],
+   "size": [
+    320,
+    250
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      18
+     ]
+    },
+    {
+     "name": "POSE_KEYPOINT",
+     "type": "POSE_KEYPOINT",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "DWPreprocessor"
+   },
+   "widgets_values": [
+    "enable",
+    "enable",
+    "disable",
+    1024,
+    "yolox_l.onnx",
+    "dw-ll_ucoco_384_bs5.torchscript.pt",
+    "disable"
+   ],
+   "title": "DWPose check"
+  },
+  {
+   "id": 14,
+   "type": "PreviewImage",
+   "pos": [
+    1220,
+    710
+   ],
+   "size": [
+    320,
+    420
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 18
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "Skeleton found (compare with the pose file)"
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   3,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   2,
+   1,
+   3,
+   1,
+   "CLIP"
+  ],
+  [
+   3,
+   3,
+   1,
+   4,
+   0,
+   "CLIP"
+  ],
+  [
+   4,
+   3,
+   1,
+   5,
+   0,
+   "CLIP"
+  ],
+  [
+   5,
+   4,
+   0,
+   8,
+   0,
+   "CONDITIONING"
+  ],
+  [
+   6,
+   5,
+   0,
+   8,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   7,
+   7,
+   0,
+   8,
+   2,
+   "CONTROL_NET"
+  ],
+  [
+   8,
+   6,
+   0,
+   8,
+   3,
+   "IMAGE"
+  ],
+  [
+   9,
+   2,
+   2,
+   8,
+   4,
+   "VAE"
+  ],
+  [
+   10,
+   3,
+   0,
+   10,
+   0,
+   "MODEL"
+  ],
+  [
+   11,
+   8,
+   0,
+   10,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   12,
+   8,
+   1,
+   10,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   13,
+   9,
+   0,
+   10,
+   3,
+   "LATENT"
+  ],
+  [
+   14,
+   10,
+   0,
+   11,
+   0,
+   "LATENT"
+  ],
+  [
+   15,
+   2,
+   2,
+   11,
+   1,
+   "VAE"
+  ],
+  [
+   16,
+   11,
+   0,
+   12,
+   0,
+   "IMAGE"
+  ],
+  [
+   17,
+   11,
+   0,
+   13,
+   0,
+   "IMAGE"
+  ],
+  [
+   18,
+   13,
+   0,
+   14,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "title": "Paperdoll 1: master picture",
+   "bounding": [
+    -20,
+    -60,
+    2040,
+    1220
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.75,
+   "offset": [
+    40,
+    40
+   ]
+  },
+  "paperdoll": "Paperdoll 1: neutral master picture (SDXL + OpenPose)"
+ },
+ "version": 0.4
+}

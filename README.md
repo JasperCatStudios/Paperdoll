@@ -1,0 +1,99 @@
+# Paperdoll
+
+Cut-out puppets for [WorldKit](https://github.com/JasperCatStudios/WorldKit)'s scene sprites in SillyTavern.
+
+A character with a rig is drawn as a set of body parts instead of one flat picture. It breathes and sways while idle,
+plays solo clips such as a wave or a dance when a reply says `[wave]` or `[dance]`, and plays hugs, holding hands and
+dances with a partner when WorldKit pairs two people up with a pair tag like `[hug:Elowen]`. Its face follows the
+current expression sprite. Characters without a rig, and pair actions without a clip (a kiss), show WorldKit's
+pictures exactly as before.
+
+Status: first version, **0.1.0**. The player, the rig builder and the clips are tested here in Node (see Tests); none
+of it has been run inside SillyTavern or ComfyUI yet.
+
+## How it works
+
+1. **One master picture per character**, made with your SDXL checkpoint and the shared Paperdoll pose
+   ([prompts/sdxl-base.md](prompts/sdxl-base.md), workflow 1).
+2. **Expressions** made from the master with Qwen Image 2.1, changing only the face
+   ([prompts/qwen-image-2.1-expressions.md](prompts/qwen-image-2.1-expressions.md), workflow 2).
+3. **Body parts**: See-through cuts the master into layers and DWPose finds the joints (workflow 3); then
+   `tools/build_rig.py` turns them into a `rig/` folder.
+4. **Play**: copy `rig/` into the character's SillyTavern sprite folder. Paperdoll finds it and draws the puppet on
+   WorldKit's stage.
+
+Every character shares one skeleton and one set of part names ([rig/skeleton.json](rig/skeleton.json)), so every clip
+works on everyone.
+
+## Install
+
+In SillyTavern: Extensions > Install extension > `https://github.com/JasperCatStudios/Paperdoll`. WorldKit with its
+Scene module and scene sprites switched on is needed for the stage; Paperdoll does not change WorldKit.
+
+Then open Extensions > **Paperdoll** and press **Show the demo**: a demo character ("Pip") plays every clip in a small
+window, so you can see the player working before making any rigs.
+
+## The rig folder
+
+```
+characters/Elowen/            the character's sprite folder (what WorldKit shows)
+  joy-_00001_.png             expression sprites, made from the master
+  ...
+  rig/
+    rig.json                  joints, parts, face box
+    torso.png head.png ...    one picture per part, cut from the master
+    face_mask.png             where the face is, for laying expressions on
+    preview.png               the parts put back together (should look like the master)
+```
+
+The rig picture and the expression sprites must be the same size (832 × 1216) for faces to line up; a sprite of
+another size keeps the rig's own face.
+
+## Parts and draw order
+
+Back to front: `wings`, `hair_back`, `tail`, `arm_far_upper`, `arm_far_lower`, `leg_far`, `leg_near`, `torso`,
+`head`, `face` (the expression is laid here), `hair_front`, `arm_near_upper`, `arm_near_lower`. In the standard pose
+the character's right side (`_R` joints) is the near side.
+
+## Clips
+
+| Clip | Plays on | Tags |
+|---|---|---|
+| Wave | one person | `[wave]`, `[waving]`, `[greet]` |
+| Sway dance | one person, or two holding hands | `[dance]`, `[dancing]`, `[sway]`, pair `[dance:Name]` |
+| Side hug | two | `[hug:Name]`, `[side_hug:Name]`, `[arm_around:Name]` |
+| Big hug | two | `[big_hug:Name]`, `[bear_hug:Name]`, `[squeeze:Name]` |
+| Holding hands | two | `[hold_hands:Name]`, `[handhold:Name]` |
+
+Clips are small JSON files in [clips/](clips/). Each key sets bone turns in degrees, a body shift or lean, and how
+strongly a hand reaches for a named point on the partner (`partner.shoulder_R`, `partner.waist`, `partner.hand_L`...).
+Two-person clips can also change, key by key, which parts are drawn behind or over the partner: a key with
+`"layers": { "arm_far_lower": "behind_partner" }` sends that arm behind the other person's back from that moment, and
+`"over_partner"` brings it in front of them (a hand on their shoulder); `"normal"` puts it back. `"order": "front"`
+or `"back"` on a key puts that whole person in front of or behind the other.
+
+Slash commands for trying clips: `/paperdoll-play clip=wave who=Elowen`, `/paperdoll-play clip=hug who=Elowen
+with=Rowan` (pairs them for a minute), `/paperdoll-stop`, `/paperdoll-status`.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `tools/build_rig.py` | See-through layers (or a transparent cutout) + DWPose joints → rig folder |
+| `tools/make_demo.py` | Draws the demo character and builds `demo/rig/` with build_rig.py |
+| `tools/render_frames.mjs` | Draws frames of a clip to a PNG with the real player code, for checking a clip by eye |
+| `tools/make_workflows.py` | Writes the three ComfyUI workflows from the prompts |
+
+## Tests
+
+```
+npm test
+```
+
+Runs the posing, reaching, clip and tag tests in Node. Two more test files draw with
+[@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) and run a fake WorldKit stage in jsdom; they are skipped
+unless those packages are installed (`npm i -D @napi-rs/canvas jsdom`).
+
+## Licence
+
+AGPL-3.0, like WorldKit.

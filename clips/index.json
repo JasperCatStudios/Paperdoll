@@ -1,0 +1,10 @@
+{
+  "note": "The clips Paperdoll loads. Add a file here and list it to make a new clip available everywhere.",
+  "clips": [
+    "wave.json",
+    "dance.json",
+    "side_hug.json",
+    "hold_hands.json",
+    "big_hug.json"
+  ]
+}

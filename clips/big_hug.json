@@ -1,0 +1,89 @@
+{
+  "paperdoll_clip": 1,
+  "clip": "big_hug",
+  "title": "Big hug",
+  "aliases": [
+    "bear_hug",
+    "tight_hug",
+    "wrap_hug",
+    "squeeze"
+  ],
+  "seconds": 2,
+  "loop": false,
+  "lead": [
+    {
+      "t": 0,
+      "root_x": 0,
+      "root_rot": 0,
+      "head": 0,
+      "reach_hand_L": 0,
+      "reach_hand_R": 0
+    },
+    {
+      "t": 0.6,
+      "layers": {
+        "arm_far_upper": "behind_partner",
+        "arm_far_lower": "behind_partner"
+      }
+    },
+    {
+      "t": 1.2,
+      "root_x": 0.04,
+      "root_rot": 6,
+      "head": 10,
+      "reach_hand_L": 1,
+      "reach_hand_R": 0.7
+    },
+    {
+      "t": 2,
+      "root_x": 0.04,
+      "root_rot": 6,
+      "head": 12,
+      "reach_hand_L": 1,
+      "reach_hand_R": 0.7
+    }
+  ],
+  "follow": [
+    {
+      "t": 0,
+      "root_x": 0,
+      "root_rot": 0,
+      "head": 0,
+      "reach_hand_L": 0
+    },
+    {
+      "t": 0.4,
+      "root_x": 0,
+      "reach_hand_L": 0
+    },
+    {
+      "t": 0.9,
+      "layers": {
+        "arm_far_lower": "over_partner"
+      }
+    },
+    {
+      "t": 1.4,
+      "root_x": 0.02,
+      "root_rot": 5,
+      "head": 12,
+      "reach_hand_L": 1
+    },
+    {
+      "t": 2,
+      "root_x": 0.02,
+      "root_rot": 5,
+      "head": 12,
+      "reach_hand_L": 1
+    }
+  ],
+  "targets": {
+    "lead": {
+      "hand_L": "partner.shoulder_R",
+      "hand_R": "partner.waist"
+    },
+    "follow": {
+      "hand_L": "partner.neck"
+    }
+  }
+}

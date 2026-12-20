@@ -1,0 +1,20 @@
+{
+  "note": "Joint positions drawn in the two Paperdoll pose files, in pixels of the 832 x 1216 picture. _R is the character's own right.",
+  "size": [832, 1216],
+  "three-quarter-right": {
+    "nose": [440, 178], "neck": [410, 282],
+    "shoulder_R": [325, 298], "elbow_R": [268, 462], "wrist_R": [210, 615],
+    "shoulder_L": [476, 292], "elbow_L": [520, 458], "wrist_L": [560, 610],
+    "hip_R": [368, 612], "knee_R": [352, 862], "ankle_R": [335, 1110],
+    "hip_L": [452, 608], "knee_L": [470, 856], "ankle_L": [488, 1100],
+    "eye_R": [420, 158], "eye_L": [458, 160], "ear_R": [378, 172]
+  },
+  "front": {
+    "nose": [416, 178], "neck": [416, 282],
+    "shoulder_R": [328, 298], "elbow_R": [270, 462], "wrist_R": [212, 615],
+    "shoulder_L": [504, 298], "elbow_L": [562, 462], "wrist_L": [620, 615],
+    "hip_R": [372, 612], "knee_R": [360, 862], "ankle_R": [342, 1110],
+    "hip_L": [460, 612], "knee_L": [472, 862], "ankle_L": [490, 1110],
+    "eye_R": [394, 158], "eye_L": [438, 158], "ear_R": [372, 172], "ear_L": [460, 172]
+  }
+}

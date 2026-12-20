@@ -1,0 +1,97 @@
+{
+  "prefix": "pip_demo",
+  "layers": [
+    {
+      "name": "hairf",
+      "filename": "pip_demo_hairf.png",
+      "left": 555,
+      "top": 65,
+      "right": 734,
+      "bottom": 160,
+      "depth_median": 0.1
+    },
+    {
+      "name": "eyes",
+      "filename": "pip_demo_mouth.png",
+      "left": 621,
+      "top": 145,
+      "right": 694,
+      "bottom": 225,
+      "depth_median": 0.15000000000000002
+    },
+    {
+      "name": "face",
+      "filename": "pip_demo_face.png",
+      "left": 549,
+      "top": 88,
+      "right": 719,
+      "bottom": 256,
+      "depth_median": 0.2
+    },
+    {
+      "name": "neck",
+      "filename": "pip_demo_neck.png",
+      "left": 612,
+      "top": 252,
+      "right": 656,
+      "bottom": 319,
+      "depth_median": 0.25
+    },
+    {
+      "name": "handwear",
+      "filename": "pip_demo_handwear.png",
+      "left": 384,
+      "top": 656,
+      "right": 827,
+      "bottom": 714,
+      "depth_median": 0.30000000000000004
+    },
+    {
+      "name": "topwear",
+      "filename": "pip_demo_topwear.png",
+      "left": 401,
+      "top": 281,
+      "right": 815,
+      "bottom": 671,
+      "depth_median": 0.35
+    },
+    {
+      "name": "bottomwear",
+      "filename": "pip_demo_bottomwear.png",
+      "left": 509,
+      "top": 585,
+      "right": 755,
+      "bottom": 749,
+      "depth_median": 0.4
+    },
+    {
+      "name": "footwear",
+      "filename": "pip_demo_footwear.png",
+      "left": 525,
+      "top": 1145,
+      "right": 760,
+      "bottom": 1199,
+      "depth_median": 0.45000000000000007
+    },
+    {
+      "name": "legwear",
+      "filename": "pip_demo_legwear.png",
+      "left": 532,
+      "top": 614,
+      "right": 739,
+      "bottom": 1192,
+      "depth_median": 0.5
+    },
+    {
+      "name": "hairb",
+      "filename": "pip_demo_hairb.png",
+      "left": 543,
+      "top": 69,
+      "right": 741,
+      "bottom": 372,
+      "depth_median": 0.55
+    }
+  ],
+  "width": 1280,
+  "height": 1280
+}

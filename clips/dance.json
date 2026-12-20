@@ -1,0 +1,131 @@
+{
+  "paperdoll_clip": 1,
+  "clip": "dance",
+  "title": "Sway dance",
+  "aliases": [
+    "dances",
+    "dancing",
+    "sway",
+    "sway_dance",
+    "groove"
+  ],
+  "seconds": 2,
+  "loop": true,
+  "repeat": 3,
+  "solo": [
+    {
+      "t": 0,
+      "root_x": -0.012,
+      "root_y": 0,
+      "root_rot": -3,
+      "head": 4,
+      "upper_arm_R": 22,
+      "forearm_R": 55,
+      "upper_arm_L": -8,
+      "forearm_L": -30
+    },
+    {
+      "t": 0.5,
+      "root_x": 0,
+      "root_y": 0.012,
+      "root_rot": 0,
+      "head": 0
+    },
+    {
+      "t": 1,
+      "root_x": 0.012,
+      "root_y": 0,
+      "root_rot": 3,
+      "head": -4,
+      "upper_arm_R": 8,
+      "forearm_R": 30,
+      "upper_arm_L": -22,
+      "forearm_L": -55
+    },
+    {
+      "t": 1.5,
+      "root_x": 0,
+      "root_y": 0.012,
+      "root_rot": 0,
+      "head": 0
+    }
+  ],
+  "lead": [
+    {
+      "t": 0,
+      "root_x": -0.01,
+      "root_y": 0,
+      "root_rot": -3,
+      "head": 4,
+      "upper_arm_R": 18,
+      "forearm_R": 45,
+      "reach_hand_L": 1
+    },
+    {
+      "t": 0.5,
+      "root_x": 0,
+      "root_y": 0.01,
+      "root_rot": 0,
+      "head": 0
+    },
+    {
+      "t": 1,
+      "root_x": 0.01,
+      "root_y": 0,
+      "root_rot": 3,
+      "head": -4,
+      "upper_arm_R": 6,
+      "forearm_R": 25
+    },
+    {
+      "t": 1.5,
+      "root_x": 0,
+      "root_y": 0.01,
+      "root_rot": 0,
+      "head": 0
+    }
+  ],
+  "follow": [
+    {
+      "t": 0,
+      "root_x": 0.01,
+      "root_y": 0,
+      "root_rot": 3,
+      "head": -4,
+      "upper_arm_R": 6,
+      "forearm_R": 25,
+      "reach_hand_L": 1
+    },
+    {
+      "t": 0.5,
+      "root_x": 0,
+      "root_y": 0.01,
+      "root_rot": 0,
+      "head": 0
+    },
+    {
+      "t": 1,
+      "root_x": -0.01,
+      "root_y": 0,
+      "root_rot": -3,
+      "head": 4,
+      "upper_arm_R": 18,
+      "forearm_R": 45
+    },
+    {
+      "t": 1.5,
+      "root_x": 0,
+      "root_y": 0.01,
+      "root_rot": 0,
+      "head": 0
+    }
+  ],
+  "targets": {
+    "lead": {
+      "hand_L": "partner.hand_L"
+    },
+    "follow": {
+      "hand_L": "partner.hand_L"
+    }
+  }
+}

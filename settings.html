@@ -1,0 +1,42 @@
+<div id="paperdoll_settings" class="paperdoll-settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>Paperdoll</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <p class="paperdoll-note">Draws characters that have a <code>rig/</code> folder in their sprite folder as moving puppets on WorldKit's scene stage. Everyone else shows WorldKit's pictures as before.</p>
+            <label class="checkbox_label" for="paperdoll_enabled">
+                <input id="paperdoll_enabled" type="checkbox" />
+                <span>Animate rigged characters</span>
+            </label>
+            <label class="checkbox_label" for="paperdoll_faces">
+                <input id="paperdoll_faces" type="checkbox" />
+                <span>Lay the current expression's face over the puppet</span>
+            </label>
+            <label class="checkbox_label" for="paperdoll_pairs">
+                <input id="paperdoll_pairs" type="checkbox" />
+                <span>Play pair clips (hug, holding hands, dance) instead of pair pictures when both have rigs</span>
+            </label>
+            <label class="checkbox_label" for="paperdoll_tags">
+                <input id="paperdoll_tags" type="checkbox" />
+                <span>Play solo clips on tags in replies, like [wave] or [dance]</span>
+            </label>
+            <label for="paperdoll_idle">Idle motion: <span id="paperdoll_idle_value"></span></label>
+            <input id="paperdoll_idle" type="range" min="0" max="2" step="0.1" />
+            <label for="paperdoll_rigfolder">Rig folder name inside each sprite folder</label>
+            <input id="paperdoll_rigfolder" class="text_pole" type="text" maxlength="40" />
+            <div class="paperdoll-buttons">
+                <button id="paperdoll_demo" class="menu_button" type="button">Show the demo</button>
+                <button id="paperdoll_status_btn" class="menu_button" type="button">Who has a rig?</button>
+                <button id="paperdoll_reload" class="menu_button" type="button">Reload rigs</button>
+            </div>
+            <pre id="paperdoll_status" class="paperdoll-status"></pre>
+            <small>Clips: <span id="paperdoll_clips"></span></small>
+            <label class="checkbox_label" for="paperdoll_debug">
+                <input id="paperdoll_debug" type="checkbox" />
+                <span>Log to the browser console</span>
+            </label>
+        </div>
+    </div>
+</div>

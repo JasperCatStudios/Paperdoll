@@ -1,0 +1,906 @@
+{
+ "last_node_id": 16,
+ "last_link_id": 20,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "MarkdownNote",
+   "pos": [
+    -480,
+    0
+   ],
+   "size": [
+    440,
+    760
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "MarkdownNote"
+   },
+   "widgets_values": [
+    "## Paperdoll step 2: expressions\n\nMakes every expression from the master by changing only the face. Only the masked face is edited and pasted back, so the body, hair, outfit and framing stay identical and Paperdoll can lay each face onto the puppet.\n\n1. **Load master**: pick the character's master picture. Right-click it > *Open in MaskEditor* and paint over the face (eyes, brows, mouth, cheeks; not the hair). Save. You only paint it once per character.\n2. **Expressions**: one line per expression, `label: what the face does`. The labels are SillyTavern's. Delete lines you don't want.\n3. **File names**: change `Elowen` in the replace box of **File name** to the character's sprite folder name.\n4. Run once: it makes one picture per line. They are saved as `label-_00001_.png`, which SillyTavern reads as the label (the dash starts a sub-name), so they can go straight into the sprite folder.\n\nModels (Comfy-Org/Qwen-Image-2.1 on Hugging Face): `qwen_image_2.1_int8_convrot.safetensors` in diffusion_models, `qwen3vl_8b_int8_convrot.safetensors` in text_encoders, `qwen_image_2.1_vae_bf16.safetensors` in vae. The int8 files suit a 16 GB card.\n\nCheck: lay an expression over the master at half opacity; only the face should differ.\n\nQwen Image 2.1 is under the Qwen Research License: read it before you share or sell what you make."
+   ],
+   "title": "Read me",
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 2,
+   "type": "LoadImage",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    380,
+    520
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      1
+     ]
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "Elowen-master.png",
+    "image"
+   ],
+   "title": "Load master (paint the face in MaskEditor)"
+  },
+  {
+   "id": 3,
+   "type": "InpaintCropImproved",
+   "pos": [
+    0,
+    560
+   ],
+   "size": [
+    380,
+    620
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 1
+    },
+    {
+     "name": "mask",
+     "type": "MASK",
+     "shape": 7,
+     "link": 2
+    },
+    {
+     "name": "optional_context_mask",
+     "type": "MASK",
+     "shape": 7,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "stitcher",
+     "type": "STITCHER",
+     "links": [
+      16
+     ]
+    },
+    {
+     "name": "cropped_image",
+     "type": "IMAGE",
+     "links": [
+      7
+     ]
+    },
+    {
+     "name": "cropped_mask",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "InpaintCropImproved"
+   },
+   "widgets_values": [
+    "bilinear",
+    "bicubic",
+    false,
+    "ensure minimum resolution",
+    1024,
+    1024,
+    16384,
+    16384,
+    true,
+    8,
+    false,
+    24,
+    0.1,
+    false,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.8,
+    true,
+    1024,
+    1024,
+    "32",
+    "cpu (compatible)"
+   ],
+   "title": "Crop around the face (1024 x 1024)"
+  },
+  {
+   "id": 4,
+   "type": "easy promptLine",
+   "pos": [
+    420,
+    0
+   ],
+   "size": [
+    460,
+    520
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      3,
+      4
+     ]
+    },
+    {
+     "name": "COMBO",
+     "type": "COMBO",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "easy promptLine"
+   },
+   "widgets_values": [
+    "admiration: eyes wide and shining, eyebrows lifted, soft open-mouthed smile\namusement: eyes slightly squinted with laughter, wide grin\nanger: eyebrows drawn down and together, glaring eyes, mouth tight and turned down\nannoyance: one eyebrow lowered, eyes narrowed, flat pressed lips\napproval: gentle confident smile, relaxed eyes, small nod of the brows\ncaring: soft warm eyes, eyebrows tilted up in the middle, tender small smile\nconfusion: one eyebrow raised and the other lowered, slightly open mouth\ncuriosity: eyebrows raised, eyes bright and attentive, lips slightly parted\ndesire: half-lidded eyes, light blush on the cheeks, lips slightly parted\ndisappointment: eyebrows tilted up, eyes looking down, small frown\ndisapproval: eyebrows lowered, eyes narrowed, mouth pulled to one side\ndisgust: nose wrinkled, upper lip raised, eyebrows pulled down\nembarrassment: strong blush across the cheeks, eyes looking away, awkward small smile\nexcitement: eyes wide and sparkling, eyebrows high, big open smile\nfear: eyes wide with small pupils, eyebrows raised and drawn together, mouth open\ngratitude: warm closed-eye smile, eyebrows relaxed\ngrief: eyes closed, tears on the cheeks, eyebrows tilted up, mouth trembling\njoy: bright smile showing teeth, eyes curved with happiness\nlove: soft shining eyes, gentle blush, warm closed-lip smile\nnervousness: eyes darting to the side, eyebrows tilted up, tense uneven smile, small sweat drop\noptimism: hopeful raised eyebrows, bright eyes, light smile\npride: chin-up confident look, eyes half closed, smug smile\nrealization: eyes wide, eyebrows raised, mouth open in a small o\nrelief: eyes softly closed, eyebrows relaxed, small exhaled smile\nremorse: eyes lowered, eyebrows tilted up, lips pressed together\nsadness: eyes glistening, eyebrows tilted up, corners of the mouth turned down\nsurprise: eyebrows raised high, eyes wide, mouth open",
+    0,
+    1000,
+    true
+   ],
+   "title": "Expressions (one per line, label: face)",
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 5,
+   "type": "RegexReplace",
+   "pos": [
+    920,
+    0
+   ],
+   "size": [
+    420,
+    260
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string",
+     "type": "STRING",
+     "widget": {
+      "name": "string"
+     },
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "RegexReplace"
+   },
+   "widgets_values": [
+    "",
+    "^\\s*([A-Za-z_]+)\\s*:\\s*(.+?)\\s*$",
+    "Change only the facial expression to \\1: \\2. Keep the face shape, eye colour, skin, hair, art style, lighting and colours exactly the same. Do not move, turn or resize the head.",
+    true,
+    false,
+    false,
+    0
+   ],
+   "title": "Prompt (from the line)"
+  },
+  {
+   "id": 6,
+   "type": "RegexReplace",
+   "pos": [
+    920,
+    300
+   ],
+   "size": [
+    420,
+    200
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "string",
+     "type": "STRING",
+     "widget": {
+      "name": "string"
+     },
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [
+      19
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "RegexReplace"
+   },
+   "widgets_values": [
+    "",
+    "^\\s*([A-Za-z_]+)\\s*:.*$",
+    "Paperdoll/Elowen/\\1-",
+    true,
+    false,
+    false,
+    0
+   ],
+   "title": "File name (change Elowen)"
+  },
+  {
+   "id": 7,
+   "type": "UNETLoader",
+   "pos": [
+    420,
+    580
+   ],
+   "size": [
+    420,
+    90
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UNETLoader"
+   },
+   "widgets_values": [
+    "qwen_image_2.1_int8_convrot.safetensors",
+    "default"
+   ],
+   "title": "Qwen Image 2.1 model"
+  },
+  {
+   "id": 8,
+   "type": "QwenImage21Cache",
+   "pos": [
+    420,
+    710
+   ],
+   "size": [
+    420,
+    90
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      10
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "QwenImage21Cache"
+   },
+   "widgets_values": [
+    "auto",
+    "default"
+   ]
+  },
+  {
+   "id": 9,
+   "type": "CLIPLoader",
+   "pos": [
+    420,
+    840
+   ],
+   "size": [
+    420,
+    110
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPLoader"
+   },
+   "widgets_values": [
+    "qwen3vl_8b_int8_convrot.safetensors",
+    "qwen_image",
+    "default"
+   ],
+   "title": "Qwen3-VL 8B text encoder"
+  },
+  {
+   "id": 10,
+   "type": "VAELoader",
+   "pos": [
+    420,
+    990
+   ],
+   "size": [
+    420,
+    60
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      8,
+      15
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "widgets_values": [
+    "qwen_image_2.1_vae_bf16.safetensors"
+   ]
+  },
+  {
+   "id": 11,
+   "type": "TextEncodeQwenImage21",
+   "pos": [
+    1380,
+    0
+   ],
+   "size": [
+    440,
+    420
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 6
+    },
+    {
+     "name": "images.image_1",
+     "localized_name": "image_1",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 7
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "shape": 7,
+     "link": 8
+    },
+    {
+     "name": "prompt",
+     "type": "STRING",
+     "widget": {
+      "name": "prompt"
+     },
+     "link": 9
+    },
+    {
+     "name": "images.image_2",
+     "localized_name": "image_2",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": [
+      12
+     ]
+    },
+    {
+     "name": "latent",
+     "type": "LATENT",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "TextEncodeQwenImage21"
+   },
+   "widgets_values": [
+    "",
+    "different art style, different eye colour, blurry, distorted face, extra eyes, text, watermark",
+    1024
+   ],
+   "title": "Text Encode Qwen Image 2.1"
+  },
+  {
+   "id": 12,
+   "type": "KSampler",
+   "pos": [
+    1380,
+    460
+   ],
+   "size": [
+    440,
+    270
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 10
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 11
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 12
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    20261220,
+    "fixed",
+    25,
+    1.0,
+    "euler",
+    "simple",
+    1.0
+   ],
+   "title": "KSampler (cfg 1, as Qwen Image 2.1 expects)"
+  },
+  {
+   "id": 13,
+   "type": "VAEDecode",
+   "pos": [
+    1380,
+    770
+   ],
+   "size": [
+    220,
+    50
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 14
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      17,
+      20
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 14,
+   "type": "InpaintStitchImproved",
+   "pos": [
+    1380,
+    860
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "stitcher",
+     "type": "STITCHER",
+     "link": 16
+    },
+    {
+     "name": "inpainted_image",
+     "type": "IMAGE",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "InpaintStitchImproved"
+   },
+   "title": "Paste the face back"
+  },
+  {
+   "id": 15,
+   "type": "SaveImage",
+   "pos": [
+    1860,
+    0
+   ],
+   "size": [
+    440,
+    680
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 18
+    },
+    {
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": 19
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "Paperdoll/Elowen/expression-"
+   ],
+   "title": "Save expressions"
+  },
+  {
+   "id": 16,
+   "type": "PreviewImage",
+   "pos": [
+    1860,
+    720
+   ],
+   "size": [
+    440,
+    420
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 20
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "Face crops as edited"
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   3,
+   0,
+   "IMAGE"
+  ],
+  [
+   2,
+   2,
+   1,
+   3,
+   1,
+   "MASK"
+  ],
+  [
+   3,
+   4,
+   0,
+   5,
+   0,
+   "STRING"
+  ],
+  [
+   4,
+   4,
+   0,
+   6,
+   0,
+   "STRING"
+  ],
+  [
+   5,
+   7,
+   0,
+   8,
+   0,
+   "MODEL"
+  ],
+  [
+   6,
+   9,
+   0,
+   11,
+   0,
+   "CLIP"
+  ],
+  [
+   7,
+   3,
+   1,
+   11,
+   1,
+   "IMAGE"
+  ],
+  [
+   8,
+   10,
+   0,
+   11,
+   2,
+   "VAE"
+  ],
+  [
+   9,
+   5,
+   0,
+   11,
+   3,
+   "STRING"
+  ],
+  [
+   10,
+   8,
+   0,
+   12,
+   0,
+   "MODEL"
+  ],
+  [
+   11,
+   11,
+   0,
+   12,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   12,
+   11,
+   1,
+   12,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   13,
+   11,
+   2,
+   12,
+   3,
+   "LATENT"
+  ],
+  [
+   14,
+   12,
+   0,
+   13,
+   0,
+   "LATENT"
+  ],
+  [
+   15,
+   10,
+   0,
+   13,
+   1,
+   "VAE"
+  ],
+  [
+   16,
+   3,
+   0,
+   14,
+   0,
+   "STITCHER"
+  ],
+  [
+   17,
+   13,
+   0,
+   14,
+   1,
+   "IMAGE"
+  ],
+  [
+   18,
+   14,
+   0,
+   15,
+   0,
+   "IMAGE"
+  ],
+  [
+   19,
+   6,
+   0,
+   15,
+   1,
+   "STRING"
+  ],
+  [
+   20,
+   13,
+   0,
+   16,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "title": "Paperdoll 2: expressions",
+   "bounding": [
+    -20,
+    -60,
+    2340,
+    1240
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.75,
+   "offset": [
+    40,
+    40
+   ]
+  },
+  "paperdoll": "Paperdoll 2: expressions (Qwen Image 2.1, face only)"
+ },
+ "version": 0.4
+}
