@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paperdoll animator</title>
+<link rel="stylesheet" href="animator.css">
+</head>
+<body>
+<header class="bar">
+    <b>Paperdoll animator</b>
+    <span class="sep"></span>
+    <button id="btn-new" title="Start an empty clip">New clip</button>
+    <select id="sel-builtin" title="Open one of Paperdoll's own clips"><option value="">Open a built-in clip…</option></select>
+    <label class="filebtn" title="Open a clip file">Open clip file<input id="file-clip" type="file" accept=".json,application/json" hidden></label>
+    <button id="btn-save" title="Download the clip as a .json file">Save clip</button>
+    <button id="btn-send" title="Add the clip to Paperdoll in an open SillyTavern tab">Send to SillyTavern</button>
+    <button id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
+    <span id="msg" class="msg" role="status"></span>
+</header>
+
+<main>
+    <section class="side" id="left">
+        <h3>Characters</h3>
+        <div class="who" data-who="0">
+            <div class="who-head"><b class="who-name">Person 1</b> <small class="who-src"></small></div>
+            <div class="row">
+                <label class="filebtn">Rig folder…<input class="file-rigdir" type="file" webkitdirectory directory multiple hidden></label>
+                <button class="btn-rigpic">Rig a picture…</button>
+            </div>
+            <div class="row"><input class="st-folder" placeholder="SillyTavern sprite folder" title="Loads characters/&lt;folder&gt;/rig/ when this page is opened from SillyTavern"><button class="btn-st">Load</button></div>
+        </div>
+        <div class="who" data-who="1">
+            <div class="who-head"><b class="who-name">Person 2</b> <small class="who-src"></small></div>
+            <div class="row">
+                <label class="filebtn">Rig folder…<input class="file-rigdir" type="file" webkitdirectory directory multiple hidden></label>
+                <button class="btn-rigpic">Rig a picture…</button>
+            </div>
+            <div class="row"><input class="st-folder" placeholder="SillyTavern sprite folder"><button class="btn-st">Load</button></div>
+        </div>
+        <label class="check"><input id="chk-idle" type="checkbox"> Show idle motion under the clip</label>
+        <label>Space between the two <input id="rng-gap" type="range" min="0.2" max="1.2" step="0.01" value="0.55"></label>
+
+        <h3>Clip</h3>
+        <label>Name (the tag) <input id="clip-name" placeholder="e.g. twirl"></label>
+        <label>Title <input id="clip-title"></label>
+        <label>Other tags, with commas <input id="clip-aliases" placeholder="e.g. spin, twirling"></label>
+        <div class="row">
+            <label>Seconds <input id="clip-seconds" type="number" min="0.1" max="60" step="0.1"></label>
+            <label>Repeat <input id="clip-repeat" type="number" min="1" max="20" step="1"></label>
+        </div>
+        <label class="check"><input id="clip-loop" type="checkbox"> Loops (a pair holds the last key when off)</label>
+        <label class="check"><input id="clip-idle" type="checkbox"> Idle motion plays under it</label>
+        <div class="row roles">
+            <span>Who plays it:</span>
+            <label class="check"><input type="radio" name="kind" value="solo"> One person</label>
+            <label class="check"><input type="radio" name="kind" value="pair"> Two people</label>
+        </div>
+        <div id="targets"></div>
+    </section>
+
+    <section class="stage">
+        <canvas id="stage"></canvas>
+        <div class="hint">Click a body part to pick its bone, then drag to turn it. Changes go into the key at the current time (a new key is made if there is none).</div>
+    </section>
+
+    <section class="side" id="right">
+        <div class="row roles">
+            <span>Editing:</span>
+            <label class="check"><input type="radio" name="role" value="solo"> Solo</label>
+            <label class="check"><input type="radio" name="role" value="lead"> Lead (left)</label>
+            <label class="check"><input type="radio" name="role" value="follow"> Partner (right)</label>
+        </div>
+        <h3 id="key-title">Key</h3>
+        <div id="channels"></div>
+        <div id="layers"></div>
+    </section>
+</main>
+
+<footer class="timeline">
+    <button id="btn-play" title="Play or pause (Space)">▶</button>
+    <input id="rng-time" type="range" min="0" max="2" step="0.01" value="0">
+    <span id="time" class="time">0.00 s</span>
+    <button id="btn-prev" title="Previous key">◀ key</button>
+    <button id="btn-next" title="Next key">key ▶</button>
+    <button id="btn-addkey" title="Add a key here holding the whole pose">Add key</button>
+    <button id="btn-delkey" title="Delete the key here">Delete key</button>
+    <div id="keys" class="keys"></div>
+</footer>
+
+<dialog id="rigpic">
+    <form method="dialog" class="rigpic">
+        <h3>Rig a picture</h3>
+        <p>Load the master picture (the standard pose, 832 × 1216). Drag the joint dots onto the picture, or load the DWPose keypoints file from ComfyUI. A flat background is removed for you; a transparent PNG is used as it is.</p>
+        <div class="row">
+            <label class="filebtn">Picture…<input id="rp-pic" type="file" accept="image/*" hidden></label>
+            <label class="filebtn">DWPose keypoints…<input id="rp-pose" type="file" accept=".json" hidden></label>
+            <label>Background tolerance <input id="rp-tol" type="range" min="4" max="60" value="18"></label>
+            <input id="rp-name" placeholder="Character name">
+        </div>
+        <div class="rp-wrap"><canvas id="rp-canvas"></canvas></div>
+        <p id="rp-msg" class="msg"></p>
+        <div class="row">
+            <button id="rp-build" value="" type="button">Build the rig</button>
+            <button id="rp-zip" type="button" disabled>Download rig (.zip)</button>
+            <button value="close">Close</button>
+        </div>
+        <small>Unzip into the character's SillyTavern sprite folder, so the files are in <code>characters/&lt;folder&gt;/rig/</code>.</small>
+    </form>
+</dialog>
+
+<script type="module" src="src/animator.js"></script>
+</body>
+</html>

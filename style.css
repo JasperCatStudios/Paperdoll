@@ -44,3 +44,8 @@
 .paperdoll-settings .paperdoll-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .paperdoll-settings .paperdoll-status { white-space: pre-wrap; font-size: .85em; max-height: 14em; overflow: auto; margin: 0 0 6px; }
 .paperdoll-settings input[type="range"] { width: 100%; }
+
+.paperdoll-settings .paperdoll-file { cursor: pointer; }
+.paperdoll-settings .paperdoll-myclips { margin: 4px 0 8px; font-size: .9em; }
+.paperdoll-settings .paperdoll-myclip { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.paperdoll-settings .paperdoll-myclip .menu_button { margin: 0; padding: 2px 8px; }

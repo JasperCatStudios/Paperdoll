@@ -72,6 +72,27 @@ Two-person clips can also change, key by key, which parts are drawn behind or ov
 `"over_partner"` brings it in front of them (a hand on their shoulder); `"normal"` puts it back. `"order": "front"`
 or `"back"` on a key puts that whole person in front of or behind the other.
 
+## The animator: make your own clips
+
+Paperdoll's settings > **Open the animator** opens `animator.html` in a new tab. It starts with the demo character;
+load your own from its sprite folder name, from a rig folder on disk, or press **Rig a picture** to rig a master
+picture right there (drag the joint dots, or load the DWPose keypoints file, and press Build; **Download rig** gives
+a zip to unpack into the character's sprite folder).
+
+- Pick **One person** or **Two people**, and which person you are editing.
+- Click a body part to pick its bone and drag to turn it; Shift+drag moves the whole body. Every change goes into the
+  key at the current time, and a new key is made when there is none. The right-hand panel shows every value in the
+  key and lets you type exact numbers.
+- **Add key** stores the whole pose at the current time. Keys show as marks above the timeline; Space plays.
+- **Hands reach for** sets where each hand goes (its own head, the partner's shoulder...); the "hand reaches" rows in
+  each key fade that reach in and out.
+- **Layers with the partner** sets, from the current key on, whether each part is behind the partner, over them or
+  in its normal place, and which person is in front.
+- **Send to SillyTavern** adds the clip to Paperdoll in an open SillyTavern tab (when the animator was opened from
+  there). **Save clip** downloads the .json file; Paperdoll's settings > **Import a clip** adds it. Your clips are
+  listed under **Your clips** and kept in SillyTavern's settings; one with the same name or tag as a built-in clip
+  replaces it.
+
 Slash commands for trying clips: `/paperdoll-play clip=wave who=Elowen`, `/paperdoll-play clip=hug who=Elowen
 with=Rowan` (pairs them for a minute), `/paperdoll-stop`, `/paperdoll-status`.
 
@@ -79,6 +100,7 @@ with=Rowan` (pairs them for a minute), `/paperdoll-stop`, `/paperdoll-status`.
 
 | Tool | What it does |
 |---|---|
+| `animator.html` | The animator (above), opened from Paperdoll's settings or any web server |
 | `tools/build_rig.py` | See-through layers (or a transparent cutout) + DWPose joints → rig folder |
 | `tools/make_demo.py` | Draws the demo character and builds `demo/rig/` with build_rig.py |
 | `tools/render_frames.mjs` | Draws frames of a clip to a PNG with the real player code, for checking a clip by eye |

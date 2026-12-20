@@ -32,6 +32,8 @@ export class Puppet {
         this.layers = null; // part -> behind_partner / over_partner, from the clip at this moment
         this.order = null; // 'front' or 'back' when the clip puts this person in front of or behind the partner
         this.onDone = null;
+        this.fade = FADE; // seconds to blend a clip in and out (the animator sets 0 to see keys exactly)
+        this.autoStop = true; // stop a solo clip when it ends (the animator holds it)
     }
 
     /** Starts a clip now (or stops with null). A clip already playing in the same role keeps going. */
@@ -62,7 +64,7 @@ export class Puppet {
         if (!this.clip) return base;
         const under = this.clip.idle === false ? {} : base;
         if (this.ending) {
-            const u = Math.min(1, (now - this.ending.at) / FADE);
+            const u = this.fade > 0 ? Math.min(1, (now - this.ending.at) / this.fade) : 1;
             if (u >= 1) {
                 const done = this.onDone;
                 this.clip = null; this.ending = null; this.onDone = null;
@@ -75,8 +77,8 @@ export class Puppet {
         const { channels, done, layers, order } = sampleClip(this.clip, this.role, elapsed);
         this.layers = layers;
         this.order = order;
-        if (done && this.role === 'solo') this.stop(now);
-        const u = Math.min(1, elapsed / FADE);
+        if (done && this.role === 'solo' && this.autoStop) this.stop(now);
+        const u = this.fade > 0 ? Math.min(1, elapsed / this.fade) : 1;
         return mixChannels(base, addChannels(under, channels), u);
     }
 }

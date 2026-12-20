@@ -27,6 +27,12 @@
             <label for="paperdoll_rigfolder">Rig folder name inside each sprite folder</label>
             <input id="paperdoll_rigfolder" class="text_pole" type="text" maxlength="40" />
             <div class="paperdoll-buttons">
+                <button id="paperdoll_animator" class="menu_button" type="button">Open the animator</button>
+                <label class="menu_button paperdoll-file">Import a clip<input id="paperdoll_import" type="file" accept=".json,application/json" hidden /></label>
+            </div>
+            <b>Your clips</b>
+            <div id="paperdoll_myclips" class="paperdoll-myclips"></div>
+            <div class="paperdoll-buttons">
                 <button id="paperdoll_demo" class="menu_button" type="button">Show the demo</button>
                 <button id="paperdoll_status_btn" class="menu_button" type="button">Who has a rig?</button>
                 <button id="paperdoll_reload" class="menu_button" type="button">Reload rigs</button>
