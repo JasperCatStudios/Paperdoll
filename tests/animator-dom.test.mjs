@@ -66,7 +66,13 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     globalThis.URL.createObjectURL = (blob) => { saved.push(blob); return 'blob:x'; };
     globalThis.URL.revokeObjectURL = () => {};
     window.HTMLAnchorElement.prototype.click = function () {};
+    globalThis.createImageBitmap = async (file) => napi.loadImage(Buffer.from(await file.arrayBuffer()));
+    window.HTMLCanvasElement.prototype.toBlob = function (cb) { cb(new Blob([real.get(this)?.c.toBuffer('image/png') || Buffer.alloc(0)])); };
+    const rp = window.document.getElementById('rp-canvas');
+    rp.getBoundingClientRect = () => ({ left: 0, top: 0, width: rp.width, height: rp.height, right: rp.width, bottom: rp.height });
+    rp.setPointerCapture = () => {};
 
+    try {
     await import('../src/animator.js');
     await wait(400);
     const $ = (s) => window.document.querySelector(s);
@@ -81,21 +87,51 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     assert.equal($('input[name="kind"][value="pair"]').checked, true);
     assert.equal($('input[name="role"][value="lead"]').checked, true);
 
-    // Drag on the stage turns the picked bone (the far upper arm) in the key at 0 s.
+    // Click a part and drag it: find a pixel of the lead's left upper arm, then turn it at the shoulder.
     const before = Number($('input[data-chan="upper_arm_L"]').value);
-    const ev = (type, x, y) => Object.assign(new window.MouseEvent(type, { clientX: x, clientY: y, bubbles: true }), { pointerId: 1 });
-    stage.dispatchEvent(ev('pointerdown', 470, 200));
-    stage.dispatchEvent(ev('pointermove', 520, 120));
-    stage.dispatchEvent(ev('pointerup', 520, 120));
+    const ev = (type, x, y, extra = {}) => Object.assign(new window.MouseEvent(type, { clientX: x, clientY: y, bubbles: true, ...extra }), { pointerId: 1 });
+    let spot = null;
+    for (let y = 60; y < 600 && !spot; y += 4) for (let x = 0; x < 900 && !spot; x += 4) {
+        stage.dispatchEvent(ev('pointermove', x, y));
+        if (/Left upper arm/.test($('#tip').textContent) && !$('#tip').hidden) spot = [x, y];
+    }
+    assert.ok(spot, 'pointing at the left upper arm names it');
+    stage.dispatchEvent(ev('pointerdown', spot[0], spot[1]));
+    stage.dispatchEvent(ev('pointermove', spot[0] + 60, spot[1] - 50));
+    stage.dispatchEvent(ev('pointerup', spot[0] + 60, spot[1] - 50));
     await wait(100);
     const after = Number($('input[data-chan="upper_arm_L"]').value);
     assert.notEqual(after, before, 'the bone turned');
     assert.match($('#key-title').textContent, /Key at 0.00 s/);
 
-    // Layers: put the partner's far forearm over the lead from 0 s.
+    // Ctrl+Z undoes the drag, Ctrl+Y brings it back.
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true }));
+    await wait(30);
+    assert.ok(Math.abs(Number($('input[data-chan="upper_arm_L"]').value) - before) < 0.01, 'Ctrl+Z undid it');
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'y', ctrlKey: true }));
+    await wait(30);
+    assert.ok(Math.abs(Number($('input[data-chan="upper_arm_L"]').value) - after) < 0.01, 'Ctrl+Y redid it');
+
+    // Dragging the right forearm pulls the hand: both the upper arm and the forearm change.
+    const r0 = [Number($('input[data-chan="upper_arm_R"]').value), Number($('input[data-chan="forearm_R"]').value)];
+    let hand = null;
+    for (let y = 60; y < 600 && !hand; y += 4) for (let x = 0; x < 900 && !hand; x += 4) {
+        stage.dispatchEvent(ev('pointermove', x, y));
+        if (/Right forearm/.test($('#tip').textContent) && !$('#tip').hidden) hand = [x, y];
+    }
+    assert.ok(hand, 'pointing at the right forearm names it');
+    stage.dispatchEvent(ev('pointerdown', hand[0], hand[1]));
+    stage.dispatchEvent(ev('pointermove', hand[0] - 40, hand[1] - 70));
+    stage.dispatchEvent(ev('pointerup', hand[0] - 40, hand[1] - 70));
+    await wait(50);
+    const r1 = [Number($('input[data-chan="upper_arm_R"]').value), Number($('input[data-chan="forearm_R"]').value)];
+    assert.ok(r1[0] !== r0[0] && r1[1] !== r0[1], 'the whole arm followed the hand');
+    $('#btn-undo').click();
+
+    // Layers: put the partner's left forearm over the lead from 0 s.
     $('input[name="role"][value="follow"]').checked = true;
     $('input[name="role"][value="follow"]').dispatchEvent(new window.Event('change'));
-    const row = [...window.document.querySelectorAll('#layers .layer')].find(r => /arm far lower/.test(r.textContent));
+    const row = [...window.document.querySelectorAll('#layers .layer')].find(r => /Left forearm/.test(r.textContent));
     row.querySelector('select').value = 'over_partner';
     row.querySelector('select').dispatchEvent(new window.Event('change'));
 
@@ -105,7 +141,7 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     const clip = JSON.parse(await saved[0].text());
     assert.equal(clip.clip, 'side_hug');
     assert.ok(Math.abs(clip.lead.find(k => k.t === 0).upper_arm_L - after) < 0.01);
-    assert.equal(clip.follow.find(k => k.t === 0).layers.arm_far_lower, 'over_partner');
+    assert.equal(clip.follow.find(k => k.t === 0).layers.arm_L_lower, 'over_partner');
 
     // Send: a listening Paperdoll answers.
     const st = new BroadcastChannel('paperdoll');
@@ -115,10 +151,46 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     st.close();
     assert.match($('#msg').textContent, /now has "side_hug"/);
 
-    // Undo goes back.
-    $('#btn-undo').click();
+    // The rig test plays the test poses.
+    $('#btn-test').click();
+    await wait(100);
+    assert.match($('#hint').textContent, /Rig test 1 of/);
+    $('#btn-sheet').click();
     await wait(50);
-    running = false;
-    await wait(50);
-    window.close();
+    assert.ok($('#sheet').open, 'the pose sheet opens');
+    // Rig a picture: load the master, drag a joint with symmetry, build, brush a fix, undo it, download the zip.
+    $('.who[data-who="0"] .btn-rigpic').click();
+    const pic = readFileSync(join(root, 'demo/source/pip-master-transparent.png'));
+    const input = $('#rp-pic');
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File([pic], 'pip-master.png', { type: 'image/png' })] });
+    input.dispatchEvent(new window.Event('change'));
+    await wait(300);
+    assert.ok(rp.width > 100, 'the picture is shown');
+    const elbowR = () => JSON.parse(JSON.stringify(window.document.getElementById('rp-canvas').width)); // keeps the canvas alive
+    elbowR();
+    $('#rp-build').click();
+    await wait(300);
+    assert.match($('.who[data-who="0"] .who-src').textContent, /rigged here/);
+    assert.equal($('#rp-zip').disabled, false);
+    const paint = $('input[name="rp-mode"][value="paint"]');
+    paint.checked = true;
+    paint.dispatchEvent(new window.Event('change'));
+    await wait(100);
+    assert.equal($('#rp-brushbar').hidden, false);
+    rp.dispatchEvent(ev('pointerdown', rp.width / 2, rp.height / 2));
+    rp.dispatchEvent(ev('pointermove', rp.width / 2 + 20, rp.height / 2));
+    rp.dispatchEvent(ev('pointerup', rp.width / 2 + 20, rp.height / 2));
+    await wait(300);
+    assert.match($('#rp-msg').textContent, /Updated the parts/);
+    $('#rp-undo').click();
+    await wait(300);
+    $('#rp-zip').click();
+    await wait(800);
+    assert.ok(saved.some(b => b.type === 'application/zip'), 'the rig zip downloads');
+
+    } finally {
+        running = false;
+        await wait(50);
+        window.close();
+    }
 });

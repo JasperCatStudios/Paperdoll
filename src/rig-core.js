@@ -7,7 +7,13 @@
  * positive clockwise on screen. A matrix is [a, b, c, d, e, f] as in CanvasRenderingContext2D.setTransform.
  */
 
-import { RIG_VERSION, JOINTS, BONES, ARMS, PARTS, PART_NAMES, BONE_NAMES, ANCHORS, ROOT_CHANNELS, REACH_CHANNELS } from './rig-spec.js';
+import {
+    RIG_VERSION, JOINTS, BONES, ARMS, PARTS, PART_NAMES, BONE_NAMES, ANCHORS, ROOT_CHANNELS, REACH_CHANNELS, OLD_PART_NAMES,
+    STANDARD_POSES, FITTED_BONES, partOrder,
+} from './rig-spec.js';
+
+/** A part name as it is now (0.1 rigs and clips said near and far). */
+export const partName = (name) => OLD_PART_NAMES[name] || name;
 
 const DEG = Math.PI / 180;
 
@@ -96,7 +102,7 @@ export function readRig(raw) {
     const parts = [];
     const seen = new Set();
     for (const p of Array.isArray(raw.parts) ? raw.parts : []) {
-        const name = String(p?.name ?? '');
+        const name = partName(String(p?.name ?? ''));
         if (!PART_NAMES.includes(name) || seen.has(name)) continue;
         const spec = PARTS.find(x => x.name === name);
         if (spec.overlay) continue; // the face is drawn from the expression sprite, see raw.face
@@ -122,18 +128,20 @@ export function readRig(raw) {
     if (!size || Object.keys(joints).length < JOINTS.length || version !== RIG_VERSION) return { rig: null, problems };
     if (!parts.length) return { rig: null, problems: [...problems, 'rig.json has no usable parts.'] };
 
-    const facing = raw.facing === 'left' ? 'left' : 'right';
+    const facing = raw.facing === 'left' ? 'left' : raw.facing === 'front' ? 'front' : 'right';
+    const order = partOrder(facing);
     const rig = {
         name: String(raw.name ?? '').slice(0, 80),
         size,
         facing,
         joints: { ...joints, hips: lerpPt(joints.hip_R, joints.hip_L, 0.5) },
-        parts: PARTS.filter(s => s.overlay || seen.has(s.name)).map(s => s.overlay ? { name: s.name, bone: s.bone, overlay: true } : parts.find(p => p.name === s.name)),
+        parts: order.filter(n => n === 'face' || seen.has(n)).map(n => n === 'face' ? { name: 'face', bone: 'head', overlay: true } : parts.find(p => p.name === n)),
         face,
         anchors: {},
     };
     rig.anchors = restAnchors(rig, raw.anchors);
     rig.bones = restBones(rig);
+    rig.fit = raw.fit === false ? {} : fitToStandard(rig);
     return { rig, problems };
 }
 
@@ -145,6 +153,29 @@ export function restBones(rig) {
         const tip = rig.joints[b.tip];
         const v = sub(tip, pivot);
         out[b.name] = { ...b, pivot, tip, angle: Math.atan2(v[1], v[0]), length: Math.max(1, len(v)) };
+    }
+    return out;
+}
+
+/**
+ * The turns (degrees, per bone) that bring a rig's arms and legs to the standard pose, so a clip moves everyone the
+ * same way whatever pose their picture was drawn in. A rig drawn in the standard pose gets turns near 0.
+ */
+export function fitToStandard(rig) {
+    const std = STANDARD_POSES[rig.facing === 'front' ? 'front' : 'right'];
+    // A rig facing left is the standard pose mirrored.
+    const stdPt = (j) => rig.facing === 'left' ? [832 - std[j][0], std[j][1]] : std[j];
+    const worldTurn = {};
+    const out = {};
+    for (const b of BONES) {
+        let turn = 0;
+        if (FITTED_BONES.includes(b.name)) {
+            const want = sub(stdPt(b.tip), stdPt(b.pivot));
+            turn = wrapAngle(Math.atan2(want[1], want[0]) - rig.bones[b.name].angle);
+        }
+        worldTurn[b.name] = turn;
+        const local = turn - (b.parent ? worldTurn[b.parent] : 0);
+        if (Math.abs(local) > 1e-6) out[b.name] = local / DEG;
     }
     return out;
 }
@@ -182,7 +213,7 @@ export function poseBones(rig, ch = {}) {
     const mats = {};
     for (const b of BONES) {
         const rest = rig.bones[b.name];
-        const turn = (Number(ch[b.name]) || 0) * DEG;
+        const turn = ((Number(ch[b.name]) || 0) + (rig.fit?.[b.name] || 0)) * DEG;
         if (!b.parent) {
             const shift = translate((Number(ch.root_x) || 0) * h, -(Number(ch.root_y) || 0) * h);
             const lean = rotateAround((Number(ch.root_rot) || 0) * DEG, rest.pivot[0], rest.pivot[1]);
@@ -232,8 +263,9 @@ export function reach(rig, ch, hand, target, weight = 1) {
     const upperTurn = wrapAngle(upperWorld - rig.bones[arm.upper].angle - parentTurn);
     const lowerTurn = wrapAngle(tipDir - rig.bones[arm.lower].angle - parentTurn - upperTurn);
     const blend = (name, ik) => {
-        const fk = (Number(ch[name]) || 0) * DEG;
-        ch[name] = (fk + wrapAngle(ik - fk) * w) / DEG;
+        const off = (rig.fit?.[name] || 0) * DEG;
+        const fk = (Number(ch[name]) || 0) * DEG + off;
+        ch[name] = (fk + wrapAngle(ik - fk) * w - off) / DEG;
     };
     blend(arm.upper, upperTurn);
     blend(arm.lower, lowerTurn);
@@ -277,7 +309,8 @@ export function readClip(raw) {
                 if (c === 'layers') {
                     if (role === 'solo') { problems.push('A solo key cannot set layers.'); continue; }
                     keyLayers = {};
-                    for (const [part, where] of Object.entries(v || {})) {
+                    for (const [rawPart, where] of Object.entries(v || {})) {
+                        const part = partName(rawPart);
                         if (!PART_NAMES.includes(part)) { problems.push(`Unknown part "${part}" in a ${role} key's layers.`); continue; }
                         if (!LAYER_PLACES.includes(where)) { problems.push(`Layer "${where}" must be one of ${LAYER_PLACES.join(', ')}.`); continue; }
                         keyLayers[part] = where;
@@ -312,7 +345,8 @@ export function readClip(raw) {
     }
     const layers = {};
     for (const role of ['lead', 'follow']) {
-        for (const [part, where] of Object.entries(raw.layers?.[role] || {})) {
+        for (const [rawPart, where] of Object.entries(raw.layers?.[role] || {})) {
+            const part = partName(rawPart);
             if (!PART_NAMES.includes(part)) { problems.push(`Unknown part "${part}" in layers.`); continue; }
             if (!LAYER_PLACES.includes(where)) { problems.push(`Layer "${where}" must be one of ${LAYER_PLACES.join(', ')}.`); continue; }
             (layers[role] ||= {})[part] = where;

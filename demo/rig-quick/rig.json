@@ -73,8 +73,8 @@
   },
   "parts": [
     {
-      "name": "arm_far_upper",
-      "file": "arm_far_upper.png",
+      "name": "arm_L_upper",
+      "file": "arm_L_upper.png",
       "offset": [
         450,
         286
@@ -82,29 +82,29 @@
       "bone": "upper_arm_L"
     },
     {
-      "name": "arm_far_lower",
-      "file": "arm_far_lower.png",
+      "name": "arm_L_lower",
+      "file": "arm_L_lower.png",
       "offset": [
-        492,
-        427
+        496,
+        451
       ],
       "bone": "forearm_L"
     },
     {
-      "name": "leg_far",
-      "file": "leg_far.png",
+      "name": "leg_L",
+      "file": "leg_L.png",
       "offset": [
         409,
-        671
+        609
       ],
       "bone": "thigh_L"
     },
     {
-      "name": "leg_near",
-      "file": "leg_near.png",
+      "name": "leg_R",
+      "file": "leg_R.png",
       "offset": [
         292,
-        671
+        609
       ],
       "bone": "thigh_R"
     },
@@ -112,7 +112,7 @@
       "name": "torso",
       "file": "torso.png",
       "offset": [
-        285,
+        300,
         268
       ],
       "bone": "torso"
@@ -127,20 +127,20 @@
       "bone": "head"
     },
     {
-      "name": "arm_near_upper",
-      "file": "arm_near_upper.png",
+      "name": "arm_R_upper",
+      "file": "arm_R_upper.png",
       "offset": [
-        241,
+        244,
         291
       ],
       "bone": "upper_arm_R"
     },
     {
-      "name": "arm_near_lower",
-      "file": "arm_near_lower.png",
+      "name": "arm_R_lower",
+      "file": "arm_R_lower.png",
       "offset": [
         173,
-        430
+        453
       ],
       "bone": "forearm_R"
     }

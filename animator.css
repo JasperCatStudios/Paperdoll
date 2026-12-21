@@ -39,3 +39,11 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 .rigpic p { max-width: 70ch; color: var(--dim); }
 .rp-wrap { height: 62vh; overflow: auto; border: 1px solid var(--line); }
 #rp-canvas { display: block; height: 100%; cursor: grab; background: repeating-conic-gradient(#2a2c31 0% 25%, #24262a 0% 50%) 0 0 / 24px 24px; }
+button.primary, .filebtn.primary { background: #2f5a8f; border-color: #4a7bb7; }
+.bar .sep, .row .sep { flex: 0 0 10px; }
+.small { color: var(--dim); font-size: 12px; margin: 4px 0; }
+.stage .hint-top { position: absolute; left: 10px; top: 8px; right: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(20, 22, 26, .75); pointer-events: none; z-index: 1; }
+.tip { position: absolute; padding: 3px 8px; border-radius: 6px; background: #2f5a8f; color: #fff; font-size: 12px; pointer-events: none; white-space: nowrap; transform: translate(12px, 12px); z-index: 2; }
+.steps { color: var(--dim); max-width: 80ch; margin: 4px 0 8px; padding-left: 20px; }
+.sheet-wrap { max-height: 70vh; overflow: auto; border: 1px solid var(--line); }
+#sheet-canvas { display: block; max-width: 100%; }

@@ -22,8 +22,8 @@
     {
       "t": 0.6,
       "layers": {
-        "arm_far_upper": "behind_partner",
-        "arm_far_lower": "behind_partner"
+        "arm_L_upper": "behind_partner",
+        "arm_L_lower": "behind_partner"
       }
     },
     {
@@ -59,7 +59,7 @@
     {
       "t": 0.9,
       "layers": {
-        "arm_far_lower": "over_partner"
+        "arm_L_lower": "over_partner"
       }
     },
     {

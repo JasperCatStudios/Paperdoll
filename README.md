@@ -51,9 +51,15 @@ another size keeps the rig's own face.
 
 ## Parts and draw order
 
-Back to front: `wings`, `hair_back`, `tail`, `arm_far_upper`, `arm_far_lower`, `leg_far`, `leg_near`, `torso`,
-`head`, `face` (the expression is laid here), `hair_front`, `arm_near_upper`, `arm_near_lower`. In the standard pose
-the character's right side (`_R` joints) is the near side.
+Back to front: `wings`, `hair_back`, `tail`, `arm_L_upper`, `arm_L_lower`, `leg_L`, `leg_R`, `torso`,
+`head`, `face` (the expression is laid here), `hair_front`, `arm_R_upper`, `arm_R_lower`. Left and right are the
+character's own (as in OpenPose): facing you, their left arm is on your right. In the standard pose (turned slightly to
+the right) the character's right side is the near side; a rig facing the front (`"facing": "front"`) draws both arms in
+front of the body. Rigs made with the old names (`arm_near_upper`, `leg_far`...) still load.
+
+A master drawn in another rest pose (a T-pose, arms out) works too: Paperdoll measures how far each arm and leg is from
+the standard pose and turns them there before a clip starts, so the same clips fit every rig. Add `"fit": false` to
+rig.json to switch that off.
 
 ## Clips
 
@@ -68,7 +74,7 @@ the character's right side (`_R` joints) is the near side.
 Clips are small JSON files in [clips/](clips/). Each key sets bone turns in degrees, a body shift or lean, and how
 strongly a hand reaches for a named point on the partner (`partner.shoulder_R`, `partner.waist`, `partner.hand_L`...).
 Two-person clips can also change, key by key, which parts are drawn behind or over the partner: a key with
-`"layers": { "arm_far_lower": "behind_partner" }` sends that arm behind the other person's back from that moment, and
+`"layers": { "arm_L_lower": "behind_partner" }` sends that arm behind the other person's back from that moment, and
 `"over_partner"` brings it in front of them (a hand on their shoulder); `"normal"` puts it back. `"order": "front"`
 or `"back"` on a key puts that whole person in front of or behind the other.
 
@@ -76,13 +82,27 @@ or `"back"` on a key puts that whole person in front of or behind the other.
 
 Paperdoll's settings > **Open the animator** opens `animator.html` in a new tab. It starts with the demo character;
 load your own from its sprite folder name, from a rig folder on disk, or press **Rig a picture** to rig a master
-picture right there (drag the joint dots, or load the DWPose keypoints file, and press Build; **Download rig** gives
-a zip to unpack into the character's sprite folder).
+picture right there:
+
+- Drag the joint dots onto the picture (or load the DWPose keypoints file). With **Symmetry** on, moving a joint on one
+  side moves its partner on the other side. Orange dots are the character's right, green their left.
+- Press **Build**. **Test the rig** (top bar) plays 13 test poses that bend every joint; **Pose sheet** shows them all at
+  once, to download. Look for gaps at the shoulders, neck and hips, or a slice of one part moving with another.
+- **Fix parts with a brush** colours each part; pick a part and brush pixels into it, or "Nothing" to take them out.
+  The rig rebuilds when you let go.
+- Optional hair layers move with the head: **Front hair** and **Back hair** take transparent pictures the size of the
+  master, or **Same picture with hair** splits them off a bald master by itself (see
+  [prompts/qwen-image-2.1-hair.md](prompts/qwen-image-2.1-hair.md)).
+- Ctrl+Z and Ctrl+Y undo and redo joint moves and brush strokes. **Download rig** gives a zip to unpack into the
+  character's sprite folder.
+
+Making a clip:
 
 - Pick **One person** or **Two people**, and which person you are editing.
-- Click a body part to pick its bone and drag to turn it; Shift+drag moves the whole body. Every change goes into the
-  key at the current time, and a new key is made when there is none. The right-hand panel shows every value in the
-  key and lets you type exact numbers.
+- Point at the body to see each part's name. Click a part and drag: an upper arm, leg, the head or the body turns at its
+  joint; a forearm or hand pulls the whole arm and the elbow bends to follow. Shift+drag moves the whole body. Every
+  change goes into the key at the current time, and a new key is made when there is none. The right-hand panel shows
+  every value in the key and lets you type exact numbers. Ctrl+Z undoes, Ctrl+Y (or Ctrl+Shift+Z) redoes.
 - **Add key** stores the whole pose at the current time. Keys show as marks above the timeline; Space plays.
 - **Hands reach for** sets where each hand goes (its own head, the partner's shoulder...); the "hand reaches" rows in
   each key fade that reach in and out.

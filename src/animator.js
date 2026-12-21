@@ -1,28 +1,34 @@
 /**
- * The Paperdoll animator (animator.html): load or rig a character, pose it on a timeline, and save the clip. Opened
- * from SillyTavern (Paperdoll's settings > Open the animator) it can load rigs from sprite folders and send a finished
- * clip straight to Paperdoll; opened on its own it works with files.
+ * The Paperdoll animator (animator.html): rig a character, test the rig, pose it on a timeline and save the clip.
+ * Opened from SillyTavern (Paperdoll's settings > Open the animator) it can load rigs from sprite folders and send a
+ * finished clip straight to Paperdoll; opened on its own it works with files.
+ *
+ * Posing is direct: point at the body to see its parts, click one and drag. A forearm or hand pulls the whole arm
+ * (the elbow bends to follow); anything else turns at its joint. Shift+drag moves the whole body.
  */
 
-import { readRig, poseBones, mul, apply, invert, sampleClip, placeMatrix } from './rig-core.js';
-import { BONE_NAMES, ROOT_CHANNELS, REACH_CHANNELS, ARMS, ANCHORS, PART_NAMES } from './rig-spec.js';
+import { readRig, poseBones, mul, apply, invert, sampleClip, placeMatrix, reach } from './rig-core.js';
+import { BONE_NAMES, ROOT_CHANNELS, REACH_CHANNELS, ARMS, ANCHORS, PART_NAMES, PART_LABELS, BONE_LABELS } from './rig-spec.js';
 import { Puppet, poseScene, drawScene } from './scene.js';
 import { rigFor } from './loader.js';
 import {
     newClip, kindOf, setKind, keysOf, keyIndexAt, setChannel, addKey, deleteKey, setLayer, setOrder, setTarget,
     setSeconds, cleanClip, compile,
 } from './clip-edit.js';
-import { removeBackground, buildRig, standardJoints, jointsFromPose } from './cutout.js';
+import { removeBackground, buildRig, standardJoints, jointsFromPose, moveJoint, guessFacing, LABELS, paintLabels, splitHair } from './cutout.js';
+import { TEST_POSES } from './rig-test.js';
 import { makeZip } from './zip.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const CHANNELS = [...BONE_NAMES.filter(b => b !== 'root'), ...ROOT_CHANNELS, ...REACH_CHANNELS];
-const LABEL = {
-    torso: 'Body (bend at hips)', head: 'Head', upper_arm_R: 'Near upper arm', forearm_R: 'Near forearm', upper_arm_L: 'Far upper arm',
-    forearm_L: 'Far forearm', thigh_R: 'Near thigh', shin_R: 'Near shin', thigh_L: 'Far thigh', shin_L: 'Far shin',
-    root_x: 'Move sideways (× height)', root_y: 'Move up (× height)', root_rot: 'Lean whole body', reach_hand_R: 'Near hand reaches', reach_hand_L: 'Far hand reaches',
+const CHANNEL_LABELS = {
+    ...BONE_LABELS,
+    root_x: 'Move sideways (× height)', root_y: 'Move up (× height)', root_rot: 'Lean whole body',
+    reach_hand_R: 'Right hand reaches (0 to 1)', reach_hand_L: 'Left hand reaches (0 to 1)',
 };
+const HAND_LABEL = { hand_R: 'right hand', hand_L: 'left hand' };
+const PULL = { arm_R_lower: 'hand_R', arm_L_lower: 'hand_L' }; // dragging these pulls the hand, the elbow follows
 
 const state = {
     people: [null, null], // { puppet, source }
@@ -33,9 +39,13 @@ const state = {
     time: 0,
     playing: false,
     bone: 'upper_arm_L',
+    selectedPart: '',
+    hover: null, // { i, part }
     idle: false,
     gap: 0.55,
     undo: [],
+    redo: [],
+    test: null, // { start } while the rig test plays
 };
 
 /* ---- messages -------------------------------------------------------------------------------------------------------- */
@@ -49,17 +59,40 @@ function say(text, error = false) {
     if (!error) msgTimer = setTimeout(() => { el.textContent = ''; }, 6000);
 }
 
-/* ---- the clip ------------------------------------------------------------------------------------------------------- */
+function hint(text) {
+    $('#hint').textContent = text;
+}
+
+/* ---- the clip, with undo and redo ------------------------------------------------------------------------------------ */
 
 function remember() {
     state.undo.push(JSON.stringify(state.raw));
-    if (state.undo.length > 100) state.undo.shift();
+    if (state.undo.length > 200) state.undo.shift();
+    state.redo = [];
 }
 
-function setRaw(raw, { keepUndo = false } = {}) {
-    if (!keepUndo) remember();
+function setRaw(raw) {
+    remember();
     state.raw = raw;
     recompile();
+}
+
+function undo() {
+    const prev = state.undo.pop();
+    if (!prev) { say('Nothing to undo.'); return; }
+    state.redo.push(JSON.stringify(state.raw));
+    state.raw = JSON.parse(prev);
+    recompile();
+    say('Undone.');
+}
+
+function redo() {
+    const next = state.redo.pop();
+    if (!next) { say('Nothing to redo.'); return; }
+    state.undo.push(JSON.stringify(state.raw));
+    state.raw = JSON.parse(next);
+    recompile();
+    say('Redone.');
 }
 
 function recompile() {
@@ -92,7 +125,7 @@ function setPerson(i, loaded, source) {
     state.people[i] = { puppet, source };
     const box = $(`.who[data-who="${i}"]`);
     $('.who-src', box).textContent = source;
-    if (i === 0 && !state.people[1]) setPerson(1, loaded, `${source} (copy)`);
+    if (i === 0 && (!state.people[1] || state.people[1].copy)) { setPerson(1, loaded, `${source} (copy)`); state.people[1].copy = true; }
     renderPanels();
 }
 
@@ -114,7 +147,7 @@ async function loadFromFolder(i, files) {
     const images = {};
     for (const p of rig.parts) {
         if (p.overlay) continue;
-        const f = byName.get(p.file);
+        const f = byName.get(p.file) || byName.get(Object.entries(raw.parts || []).map(([, x]) => x).find(x => x.name === p.name)?.file);
         if (!f) { say(`The folder is missing ${p.file}.`, true); continue; }
         images[p.name] = await createImageBitmap(f);
     }
@@ -132,15 +165,17 @@ function layout() {
     const k = Math.min(2, window.devicePixelRatio || 1);
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * k) || canvas.height !== Math.round(h * k)) { canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); }
-    const pair = kindOf(state.raw) !== 'solo';
-    const bh = canvas.height * 0.86;
+    const pair = kindOf(state.raw) !== 'solo' && !state.test;
+    const bh = canvas.height * 0.84;
     const a = state.people[0]?.puppet;
     if (!a) return { entries: [], k };
     const bw = bh * a.rig.size[0] / a.rig.size[1];
     const cx = canvas.width / 2, top = canvas.height - bh - canvas.height * 0.04;
     const entries = [];
-    if (!pair) entries.push({ puppet: a, box: { x: cx - bw / 2, y: top, width: bw, height: bh }, mirror: a.rig.facing === 'left' });
-    else {
+    if (!pair) {
+        const who = state.test ? state.people[personFor(state.role)]?.puppet || a : a;
+        entries.push({ puppet: who, box: { x: cx - bw / 2, y: top, width: bw, height: bh }, mirror: who.rig.facing === 'left' });
+    } else {
         const b = state.people[1]?.puppet || a;
         entries.push({ puppet: a, box: { x: cx - bw * (0.5 + state.gap / 2), y: top, width: bw, height: bh }, mirror: a.rig.facing === 'left', partner: 1 });
         entries.push({ puppet: b, box: { x: cx - bw * (0.5 - state.gap / 2), y: top, width: bw, height: bh }, mirror: b.rig.facing !== 'left', partner: 0 });
@@ -148,34 +183,84 @@ function layout() {
     return { entries, k };
 }
 
+/** A part picture filled with one colour, for highlights. */
+const tintCache = new WeakMap();
+function tinted(img, color) {
+    let byColor = tintCache.get(img);
+    if (!byColor) { byColor = new Map(); tintCache.set(img, byColor); }
+    let c = byColor.get(color);
+    if (!c) {
+        c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = color;
+        g.fillRect(0, 0, c.width, c.height);
+        byColor.set(color, c);
+    }
+    return c;
+}
+
+function highlight(i, partName, color, alpha) {
+    const e = view.entries[i], posed = view.posed[i];
+    const part = e?.puppet.rig.parts.find(p => p.name === partName);
+    const img = part && e.puppet.images[part.name];
+    if (!img) return;
+    const m = mul(posed.place, posed.mats[part.bone]);
+    ctx.save();
+    ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(tinted(img, color), part.offset[0], part.offset[1]);
+    ctx.restore();
+}
+
 function frame() {
     const { entries, k } = layout();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!entries.length) { requestAnimationFrame(tick); return; }
-    const roles = entries.length === 2 ? ['lead', 'follow'] : ['solo'];
-    entries.forEach((e, i) => {
-        const p = e.puppet;
-        p.clip = state.compiled;
-        p.role = roles[i];
-        p.started = 0;
-        p.ending = null;
-    });
-    const t = Math.min(state.time, (state.compiled?.seconds || 1) - 1e-4);
-    const posed = poseScene(entries, t, { idle: state.idle ? 1 : 0 });
+    let posed;
+    if (state.test) {
+        const i = Math.floor((performance.now() / 1000 - state.test.start) / 1.4);
+        if (i >= TEST_POSES.length) { state.test = null; hint('Rig test done. Pose sheet shows every pose at once.'); requestAnimationFrame(tick); return; }
+        const pose = TEST_POSES[i];
+        hint(`Rig test ${i + 1} of ${TEST_POSES.length}: ${pose.title}`);
+        const e = entries[0];
+        posed = [{ place: placeMatrix(e.puppet.rig, e.box, e.mirror), mats: poseBones(e.puppet.rig, pose.ch), channels: pose.ch }];
+        e.puppet.clip = null;
+        e.puppet.layers = null;
+        e.puppet.order = null;
+    } else {
+        const roles = entries.length === 2 ? ['lead', 'follow'] : ['solo'];
+        entries.forEach((e, i) => {
+            const p = e.puppet;
+            p.clip = state.compiled;
+            p.role = roles[i];
+            p.started = 0;
+            p.ending = null;
+        });
+        const t = Math.min(state.time, (state.compiled?.seconds || 1) - 1e-4);
+        posed = poseScene(entries, t, { idle: state.idle ? 1 : 0 });
+    }
     drawScene(ctx, entries, posed, entries.length === 2 ? [1, 0] : [0]);
     view = { entries, posed, k };
-    // The picked bone: its pivot and its length, on the person being edited.
-    const i = entries.length === 2 ? personFor(state.role) : 0;
-    const e = entries[i];
+    if (state.test) { requestAnimationFrame(tick); return; }
+
+    const ei = entries.length === 2 ? personFor(state.role) : 0;
+    if (state.hover && !(state.hover.i === ei && state.hover.part === state.selectedPart)) highlight(state.hover.i, state.hover.part, '#ffffff', 0.28);
+    if (state.selectedPart) highlight(ei, state.selectedPart, '#4a8fe0', 0.38);
+    // The picked joint: a ring to show where it turns.
+    const e = entries[ei];
     const rest = e.puppet.rig.bones[state.bone];
-    if (rest && posed[i]) {
-        const m = mul(posed[i].place, posed[i].mats[state.bone]);
-        const a = apply(m, rest.pivot), b = apply(m, rest.tip);
+    if (rest && posed[ei]) {
+        const m = mul(posed[ei].place, posed[ei].mats[state.bone]);
+        const a = apply(m, rest.pivot);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.strokeStyle = '#7aa7d9'; ctx.fillStyle = '#7aa7d9'; ctx.lineWidth = 3 * k;
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-        ctx.beginPath(); ctx.arc(a[0], a[1], 6 * k, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#7ab4ff'; ctx.lineWidth = 2.5 * k;
+        ctx.beginPath(); ctx.arc(a[0], a[1], 10 * k, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#7ab4ff';
+        ctx.beginPath(); ctx.arc(a[0], a[1], 3 * k, 0, Math.PI * 2); ctx.fill();
     }
     requestAnimationFrame(tick);
 }
@@ -195,7 +280,7 @@ function tick(now) {
     frame();
 }
 
-/* ---- picking and dragging on the stage -------------------------------------------------------------------------------- */
+/* ---- pointing, picking and dragging on the stage --------------------------------------------------------------------- */
 
 const alphaCache = new WeakMap();
 function alphaOf(img) {
@@ -211,11 +296,11 @@ function alphaOf(img) {
     return a;
 }
 
+/** The part of person i under a point, top part first. */
 function hitPart(i, x, y) {
     const e = view.entries[i], posed = view.posed[i];
     if (!e || !posed) return null;
-    const parts = [...e.puppet.rig.parts].reverse();
-    for (const part of parts) {
+    for (const part of [...e.puppet.rig.parts].reverse()) {
         if (part.overlay) continue;
         const img = e.puppet.images[part.name];
         if (!img) continue;
@@ -228,43 +313,60 @@ function hitPart(i, x, y) {
     return null;
 }
 
+/** The part under the pointer on either person: the edited person first. */
+function hitAny(x, y) {
+    const first = view.entries.length === 2 ? personFor(state.role) : 0;
+    for (const i of view.entries.length === 2 ? [first, 1 - first] : [0]) {
+        const part = hitPart(i, x, y);
+        if (part) return { i, part };
+    }
+    return null;
+}
+
+function canvasPoint(ev) {
+    const r = canvas.getBoundingClientRect();
+    return [(ev.clientX - r.left) * view.k, (ev.clientY - r.top) * view.k, ev.clientX - r.left, ev.clientY - r.top];
+}
+
+function partHint(part) {
+    const name = PART_LABELS[part.name] || part.name;
+    if (PULL[part.name]) return `${name}: drag to move the arm`;
+    if (part.bone === 'root') return `${name}: Shift+drag to move the body`;
+    return `${name}: drag to turn at the ${part.bone === 'head' ? 'neck' : part.bone === 'torso' ? 'hips' : part.bone.startsWith('upper_arm') ? 'shoulder' : part.bone.startsWith('thigh') ? 'hip' : 'joint'}`;
+}
+
+function clipChannelsNow() {
+    const ch = { ...sampled().channels };
+    for (const c of Object.keys(ch)) if (c.startsWith('reach_')) delete ch[c];
+    return ch;
+}
+
 let drag = null;
-canvas.addEventListener('pointerdown', (ev) => {
-    if (!view.entries.length || !state.compiled) return;
-    const r = canvas.getBoundingClientRect();
-    const x = (ev.clientX - r.left) * view.k, y = (ev.clientY - r.top) * view.k;
-    let i = view.entries.length === 2 ? personFor(state.role) : 0;
-    let part = hitPart(i, x, y);
-    if (!part && view.entries.length === 2) {
-        // A click on the other person switches to editing them.
-        const other = 1 - i;
-        const hit = hitPart(other, x, y);
-        if (hit) { state.role = other === 1 ? 'follow' : 'lead'; i = other; part = hit; }
-    }
-    if (part) state.bone = part.bone === 'root' ? 'torso' : part.bone;
-    const e = view.entries[i];
-    const posed = view.posed[i];
-    const ch = sampled().channels;
-    remember();
-    if (ev.shiftKey) {
-        drag = { kind: 'move', x0: x, y0: y, rx: ch.root_x || 0, ry: ch.root_y || 0, scale: e.box.height, mirror: e.mirror };
-    } else {
-        const rest = e.puppet.rig.bones[state.bone];
-        const pivot = apply(mul(posed.place, posed.mats[state.bone]), rest.pivot);
-        drag = { kind: 'turn', pivot, a0: Math.atan2(y - pivot[1], x - pivot[0]), v0: ch[state.bone] || 0, mirror: e.mirror, bone: state.bone };
-    }
-    canvas.setPointerCapture(ev.pointerId);
-    renderPanels();
-});
+const tip = $('#tip');
+
 canvas.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    const r = canvas.getBoundingClientRect();
-    const x = (ev.clientX - r.left) * view.k, y = (ev.clientY - r.top) * view.k;
+    const [x, y, cssX, cssY] = canvasPoint(ev);
+    if (!drag) {
+        if (state.test || !view.entries.length) return;
+        const hit = hitAny(x, y);
+        state.hover = hit ? { i: hit.i, part: hit.part.name } : null;
+        canvas.style.cursor = hit ? 'grab' : 'default';
+        if (hit) { tip.hidden = false; tip.textContent = partHint(hit.part); tip.style.left = `${cssX}px`; tip.style.top = `${cssY}px`; }
+        else tip.hidden = true;
+        return;
+    }
+    const e = view.entries[drag.i];
     if (drag.kind === 'turn') {
         let d = (Math.atan2(y - drag.pivot[1], x - drag.pivot[0]) - drag.a0) * 180 / Math.PI;
         d = ((d + 540) % 360) - 180;
         if (drag.mirror) d = -d;
         state.raw = setChannel(state.raw, state.role, state.time, drag.bone, drag.v0 + d);
+    } else if (drag.kind === 'pull') {
+        const target = apply(invert(drag.place), [x - drag.grab[0], y - drag.grab[1]]);
+        const ch = reach(e.puppet.rig, { ...drag.ch }, drag.hand, target, 1);
+        const arm = ARMS[drag.hand];
+        state.raw = setChannel(state.raw, state.role, state.time, arm.upper, ch[arm.upper]);
+        state.raw = setChannel(state.raw, state.role, state.time, arm.lower, ch[arm.lower]);
     } else {
         const dx = (x - drag.x0) / drag.scale * (drag.mirror ? -1 : 1);
         const dy = -(y - drag.y0) / drag.scale;
@@ -272,11 +374,60 @@ canvas.addEventListener('pointermove', (ev) => {
         state.raw = setChannel(state.raw, state.role, state.time, 'root_y', drag.ry + dy);
     }
     state.compiled = compile(state.raw).clip;
+    tip.style.left = `${cssX}px`; tip.style.top = `${cssY}px`;
     renderChannels();
 });
-const endDrag = () => { if (drag) { drag = null; recompile(); } };
+
+canvas.addEventListener('pointerdown', (ev) => {
+    if (!view.entries.length || !state.compiled || state.test) return;
+    const [x, y] = canvasPoint(ev);
+    const hit = hitAny(x, y);
+    if (!hit && !ev.shiftKey) {
+        state.selectedPart = '';
+        hint('Nothing there. Click a body part to pick it, then drag.');
+        renderChannels();
+        return;
+    }
+    let i = view.entries.length === 2 ? personFor(state.role) : 0;
+    if (hit && hit.i !== i) { state.role = hit.i === 1 ? 'follow' : 'lead'; i = hit.i; renderPanels(); }
+    const e = view.entries[i];
+    const posed = view.posed[i];
+    const ch = clipChannelsNow();
+    remember();
+    if (ev.shiftKey) {
+        drag = { kind: 'move', i, x0: x, y0: y, rx: ch.root_x || 0, ry: ch.root_y || 0, scale: e.box.height, mirror: e.mirror };
+        hint('Moving the whole body.');
+    } else {
+        const part = hit.part;
+        state.selectedPart = part.name;
+        state.bone = part.bone === 'root' ? 'torso' : part.bone;
+        if (PULL[part.name]) {
+            const hand = PULL[part.name];
+            const wrist = apply(mul(posed.place, posed.mats[ARMS[hand].lower]), e.puppet.rig.joints[ARMS[hand].wrist]);
+            drag = { kind: 'pull', i, hand, ch, place: posed.place, grab: [x - wrist[0], y - wrist[1]] };
+            hint(`Moving the ${HAND_LABEL[hand]}: the elbow follows. Let go to keep the pose.`);
+        } else {
+            const rest = e.puppet.rig.bones[state.bone];
+            const pivot = apply(mul(posed.place, posed.mats[state.bone]), rest.pivot);
+            drag = { kind: 'turn', i, bone: state.bone, pivot, a0: Math.atan2(y - pivot[1], x - pivot[0]), v0: ch[state.bone] || 0, mirror: e.mirror };
+            hint(`Turning the ${(BONE_LABELS[state.bone] || state.bone).toLowerCase()} around its joint.`);
+        }
+    }
+    canvas.setPointerCapture?.(ev.pointerId);
+    canvas.style.cursor = 'grabbing';
+    renderChannels();
+});
+
+const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    canvas.style.cursor = 'grab';
+    hint(`Saved in the key at ${state.time.toFixed(2)} s. Click another part, or move the time to pose the next key.`);
+    recompile();
+};
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { if (!drag) { state.hover = null; tip.hidden = true; } });
 
 /* ---- panels --------------------------------------------------------------------------------------------------------- */
 
@@ -309,13 +460,14 @@ function renderTargets(kind) {
     host.innerHTML = '<h3>Hands reach for</h3>';
     const roles = kind === 'solo' ? ['solo'] : ['lead', 'follow'];
     const points = Object.keys(ANCHORS);
+    const say_ = (p) => p.replace(/_R$/, ' (right)').replace(/_L$/, ' (left)').replace(/_/g, ' ');
     for (const role of roles) {
         for (const hand of Object.keys(ARMS)) {
             const lab = document.createElement('label');
-            lab.textContent = `${role === 'solo' ? '' : role === 'lead' ? 'Lead: ' : 'Partner: '}${hand === 'hand_R' ? 'near hand' : 'far hand'} `;
+            lab.textContent = `${role === 'solo' ? '' : role === 'lead' ? 'Lead: ' : 'Partner: '}${HAND_LABEL[hand]} `;
             const sel = document.createElement('select');
-            const opts = [['', 'nothing'], ...points.map(p => [`self.${p}`, `own ${p.replace(/_/g, ' ')}`])];
-            if (role !== 'solo') opts.push(...points.map(p => [`partner.${p}`, `partner's ${p.replace(/_/g, ' ')}`]));
+            const opts = [['', 'nothing'], ...points.map(p => [`self.${p}`, `own ${say_(p)}`])];
+            if (role !== 'solo') opts.push(...points.map(p => [`partner.${p}`, `partner's ${say_(p)}`]));
             for (const [v, t] of opts) sel.append(new Option(t, v));
             sel.value = state.raw.targets?.[role]?.[hand] || '';
             sel.addEventListener('change', () => setRaw(setTarget(state.raw, role, hand, sel.value)));
@@ -323,8 +475,9 @@ function renderTargets(kind) {
             host.append(lab);
         }
     }
-    const note = document.createElement('small');
-    note.textContent = 'Set how strongly each hand reaches in the keys (the "hand reaches" rows), 0 to 1.';
+    const note = document.createElement('p');
+    note.className = 'small';
+    note.textContent = 'How strongly each hand reaches is set in the keys (the "hand reaches" rows), 0 to 1.';
     host.append(note);
 }
 
@@ -347,8 +500,8 @@ function renderChannels() {
         box.addEventListener('change', () => setRaw(setChannel(state.raw, state.role, state.time, c, box.checked ? (now[c] ?? 0) : null)));
         const name = document.createElement('span');
         name.className = 'name';
-        name.textContent = LABEL[c] || c;
-        if (BONE_NAMES.includes(c)) name.addEventListener('click', () => { state.bone = c; renderChannels(); });
+        name.textContent = CHANNEL_LABELS[c] || c;
+        if (BONE_NAMES.includes(c)) name.addEventListener('click', () => { state.bone = c; state.selectedPart = ''; renderChannels(); });
         const num = document.createElement('input');
         num.type = 'number';
         num.dataset.chan = c;
@@ -371,7 +524,8 @@ function renderLayers(kind) {
     const h = document.createElement('h3');
     h.textContent = 'Layers with the partner';
     host.append(h);
-    const help = document.createElement('small');
+    const help = document.createElement('p');
+    help.className = 'small';
     help.textContent = 'From this key on: put a part behind the partner\'s body, over it, or back where it normally is.';
     host.append(help);
     const order = document.createElement('div');
@@ -379,7 +533,7 @@ function renderLayers(kind) {
     const ol = document.createElement('span');
     ol.textContent = 'Whole person';
     const os = document.createElement('select');
-    for (const [v, t] of [['', now.order ? `(still ${now.order})` : '(as before)'], ['front', 'in front'], ['back', 'behind']]) os.append(new Option(t, v));
+    for (const [v, t] of [['', now.order ? `(still ${now.order === 'front' ? 'in front' : 'behind'})` : '(as before)'], ['front', 'in front'], ['back', 'behind']]) os.append(new Option(t, v));
     os.value = key?.order || '';
     os.addEventListener('change', () => setRaw(setOrder(state.raw, state.role, state.time, os.value)));
     order.append(ol, os);
@@ -391,7 +545,7 @@ function renderLayers(kind) {
         const row = document.createElement('div');
         row.className = 'layer';
         const name = document.createElement('span');
-        name.textContent = part.replace(/_/g, ' ');
+        name.textContent = PART_LABELS[part] || part;
         const sel = document.createElement('select');
         const current = now.layers?.[part] || 'normal';
         for (const [v, t] of [['', `(${current.replace(/_/g, ' ')})`], ['behind_partner', 'behind partner'], ['over_partner', 'over partner'], ['normal', 'normal']]) sel.append(new Option(t, v));
@@ -426,13 +580,53 @@ function jumpTo(t) {
     showTime();
 }
 
+/* ---- the rig test --------------------------------------------------------------------------------------------------- */
+
+function runTest() {
+    if (!state.people[0]) { say('Load or rig a character first.', true); return; }
+    state.playing = false;
+    $('#btn-play').textContent = '▶';
+    state.test = { start: performance.now() / 1000 };
+    say('Playing the test poses. Watch the shoulders, elbows, neck and hips for gaps or slices that move with the wrong part.');
+}
+
+function drawSheet() {
+    const who = state.people[personFor(state.role)]?.puppet || state.people[0]?.puppet;
+    if (!who) { say('Load or rig a character first.', true); return; }
+    const c = $('#sheet-canvas');
+    const cw = 260, chh = 400, cols = 5, rows = Math.ceil(TEST_POSES.length / cols);
+    c.width = cw * cols; c.height = chh * rows;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f2efe8';
+    g.fillRect(0, 0, c.width, c.height);
+    TEST_POSES.forEach((pose, i) => {
+        const x = (i % cols) * cw, y = Math.floor(i / cols) * chh;
+        const bh = chh - 40, bw = bh * who.rig.size[0] / who.rig.size[1];
+        const box = { x: x + (cw - bw) / 2, y: y + 6, width: bw, height: bh };
+        const posed = [{ place: placeMatrix(who.rig, box, who.rig.facing === 'left'), mats: poseBones(who.rig, pose.ch) }];
+        const saved = [who.layers, who.order];
+        who.layers = null; who.order = null;
+        drawScene(g, [{ puppet: who }], posed);
+        [who.layers, who.order] = saved;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.fillStyle = '#333';
+        g.font = '14px sans-serif';
+        g.fillText(`${i + 1}. ${pose.title}`, x + 8, y + chh - 12);
+    });
+    $('#sheet').showModal();
+}
+
 /* ---- wiring --------------------------------------------------------------------------------------------------------- */
 
 function wire() {
     $('#btn-new').addEventListener('click', () => { setRaw(newClip(kindOf(state.raw) === 'solo' ? 'solo' : 'pair')); state.time = 0; say('New clip.'); });
     $('#btn-undo').addEventListener('click', undo);
+    $('#btn-redo').addEventListener('click', redo);
     $('#btn-save').addEventListener('click', saveClip);
     $('#btn-send').addEventListener('click', sendClip);
+    $('#btn-test').addEventListener('click', runTest);
+    $('#btn-sheet').addEventListener('click', drawSheet);
+    $('#sheet-save').addEventListener('click', () => $('#sheet-canvas').toBlob(b => download('pose-sheet.png', b), 'image/png'));
     $('#file-clip').addEventListener('change', async (ev) => {
         const f = ev.target.files?.[0];
         ev.target.value = '';
@@ -454,7 +648,7 @@ function wire() {
     field('#clip-idle', (r, el) => { r.idle = el.checked; return r; });
     $('#clip-seconds').addEventListener('change', (ev) => setRaw(setSeconds(state.raw, ev.target.value)));
     $$('input[name="kind"]').forEach(r => r.addEventListener('change', () => { setRaw(setKind(state.raw, r.value)); }));
-    $$('input[name="role"]').forEach(r => r.addEventListener('change', () => { state.role = r.value; renderPanels(); }));
+    $$('input[name="role"]').forEach(r => r.addEventListener('change', () => { state.role = r.value; state.selectedPart = ''; renderPanels(); }));
     $('#chk-idle').addEventListener('change', (ev) => { state.idle = ev.target.checked; });
     $('#rng-gap').addEventListener('input', (ev) => { state.gap = Number(ev.target.value); });
     $('#rng-time').addEventListener('input', (ev) => { state.playing = false; $('#btn-play').textContent = '▶'; jumpTo(Number(ev.target.value)); });
@@ -475,11 +669,23 @@ function wire() {
     });
     $('#btn-delkey').addEventListener('click', () => setRaw(deleteKey(state.raw, state.role, state.time)));
     window.addEventListener('keydown', (ev) => {
+        const inDialog = $('#rigpic').open;
+        const key = ev.key.toLowerCase();
+        if ((ev.ctrlKey || ev.metaKey) && (key === 'z' || key === 'y')) {
+            const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '') && !['range', 'checkbox', 'radio', 'file'].includes(document.activeElement.type);
+            if (typing) return; // the box's own undo
+            ev.preventDefault();
+            const isRedo = key === 'y' || ev.shiftKey;
+            if (inDialog) (isRedo ? rigRedo : rigUndo)();
+            else (isRedo ? redo : undo)();
+            return;
+        }
+        if (inDialog) return;
         const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'range';
-        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); return; }
         if (typing) return;
         if (ev.key === ' ') { ev.preventDefault(); togglePlay(); }
         if (ev.key === 'Delete') $('#btn-delkey').click();
+        if (ev.key === 'Escape') { state.test = null; state.selectedPart = ''; }
     });
     for (const box of $$('.who')) {
         const i = Number(box.dataset.who);
@@ -494,16 +700,10 @@ function wire() {
 }
 
 function togglePlay() {
+    state.test = null;
     state.playing = !state.playing;
     if (state.playing && state.compiled && state.time >= state.compiled.seconds - 1e-3) state.time = 0;
     $('#btn-play').textContent = state.playing ? '❚❚' : '▶';
-}
-
-function undo() {
-    const prev = state.undo.pop();
-    if (!prev) { say('Nothing to undo.'); return; }
-    state.raw = JSON.parse(prev);
-    recompile();
 }
 
 function openClip(raw, from) {
@@ -521,6 +721,7 @@ function openClip(raw, from) {
         delete copy.layers;
     }
     state.time = 0;
+    state.test = null;
     setRaw(copy);
     say(`Opened ${from}.`);
 }
@@ -565,13 +766,44 @@ function sendClip() {
 
 /* ---- rig a picture -------------------------------------------------------------------------------------------------- */
 
-const rp = { who: 0, img: null, data: null, joints: null, built: null, drag: null };
+const LABEL_COLORS = ['', '#e0c341', '#ef6f6f', '#4fa3ff', '#2ad1c9', '#b07cff', '#ff8fd0', '#78d65a', '#ff9f40'];
+const rp = {
+    who: 0, img: null, data: null, cut: null, keyed: null, joints: null, built: null, drag: null,
+    hairFront: null, hairBack: null, undo: [], redo: [], stroke: null,
+};
 
 function openRigPicture(i) {
     rp.who = i;
-    $('#rp-msg').textContent = 'Load the master picture to start.';
+    $('#rp-msg').textContent = rp.img ? 'Drag the dots or brush the parts, then Build.' : 'Load the master picture to start.';
     $('#rigpic').showModal();
     drawRigPicture();
+}
+
+function rpMode() {
+    return $('input[name="rp-mode"]:checked').value;
+}
+
+function rigUndo() {
+    const step = rp.undo.pop();
+    if (!step) { $('#rp-msg').textContent = 'Nothing to undo.'; return; }
+    if (step.kind === 'joints') rp.joints = step.before;
+    else for (let k = 0; k < step.changes.length; k += 2) rp.cut.labels[step.changes[k]] = step.changes[k + 1];
+    rp.redo.push(step);
+    afterRigEdit(step.kind);
+}
+
+function rigRedo() {
+    const step = rp.redo.pop();
+    if (!step) { $('#rp-msg').textContent = 'Nothing to redo.'; return; }
+    if (step.kind === 'joints') rp.joints = step.after;
+    else for (let k = 0; k < step.changes.length; k += 2) rp.cut.labels[step.changes[k]] = step.label;
+    rp.undo.push(step);
+    afterRigEdit(step.kind);
+}
+
+function afterRigEdit(kind) {
+    if (kind === 'paint' && rp.built) rebuild('Updated the parts.');
+    else { if (kind === 'joints') rp.cut = null; drawRigPicture(); }
 }
 
 function drawRigPicture() {
@@ -580,98 +812,210 @@ function drawRigPicture() {
     if (!rp.img) { c.width = 400; c.height = 300; g.clearRect(0, 0, 400, 300); return; }
     c.width = rp.img.width; c.height = rp.img.height;
     g.clearRect(0, 0, c.width, c.height);
+    const mode = rpMode();
+    if (mode === 'paint' && rp.cut) {
+        // Each pixel coloured by its part, over a dim copy of the picture.
+        g.globalAlpha = 0.55;
+        g.drawImage(rp.img, 0, 0);
+        g.globalAlpha = 1;
+        const id = g.getImageData(0, 0, c.width, c.height);
+        const colors = LABEL_COLORS.map(h => h ? [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] : null);
+        for (let p = 0; p < rp.cut.labels.length; p++) {
+            const col = colors[rp.cut.labels[p]];
+            if (!col) continue;
+            id.data[p * 4] = (id.data[p * 4] + col[0]) >> 1;
+            id.data[p * 4 + 1] = (id.data[p * 4 + 1] + col[1]) >> 1;
+            id.data[p * 4 + 2] = (id.data[p * 4 + 2] + col[2]) >> 1;
+            id.data[p * 4 + 3] = 255;
+        }
+        g.putImageData(id, 0, 0);
+        return;
+    }
     if (rp.built?.preview) g.drawImage(rp.built.preview, 0, 0); else g.drawImage(rp.img, 0, 0);
     const j = rp.joints;
     const pairs = [['nose', 'neck'], ['neck', 'shoulder_R'], ['shoulder_R', 'elbow_R'], ['elbow_R', 'wrist_R'], ['neck', 'shoulder_L'], ['shoulder_L', 'elbow_L'], ['elbow_L', 'wrist_L'],
         ['neck', 'hip_R'], ['hip_R', 'knee_R'], ['knee_R', 'ankle_R'], ['neck', 'hip_L'], ['hip_L', 'knee_L'], ['knee_L', 'ankle_L']];
     g.lineWidth = 3;
     for (const [a, b] of pairs) {
-        g.strokeStyle = a.endsWith('_L') || b.endsWith('_L') ? 'rgba(90,200,120,.9)' : 'rgba(240,150,60,.9)';
+        g.strokeStyle = a.endsWith('_L') || b.endsWith('_L') ? 'rgba(90,200,120,.9)' : a.endsWith('_R') || b.endsWith('_R') ? 'rgba(240,150,60,.9)' : 'rgba(122,167,217,.9)';
         g.beginPath(); g.moveTo(...j[a]); g.lineTo(...j[b]); g.stroke();
     }
-    g.font = '13px sans-serif';
+    g.font = 'bold 13px sans-serif';
     for (const [name, p] of Object.entries(j)) {
         g.fillStyle = name.endsWith('_L') ? '#5ac878' : name.endsWith('_R') ? '#f0963c' : '#7aa7d9';
-        g.beginPath(); g.arc(p[0], p[1], 7, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(p[0], p[1], 8, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#000'; g.lineWidth = 3;
+        const label = name.replace(/_R$/, ' (right)').replace(/_L$/, ' (left)');
+        g.strokeText(label, p[0] + 10, p[1] - 8);
         g.fillStyle = '#fff';
-        g.fillText(name.replace('_R', ' (near)').replace('_L', ' (far)'), p[0] + 9, p[1] - 6);
+        g.fillText(label, p[0] + 10, p[1] - 8);
     }
+}
+
+function rebuild(message) {
+    const cut = rp.keyed;
+    const name = $('#rp-name').value.trim();
+    const facing = $('#rp-facing').value === 'auto' ? guessFacing(rp.joints) : $('#rp-facing').value;
+    const { rig, files, problems, cut: made } = buildRig(cut, rp.joints, name, { labels: rp.cut?.labels, face: rp.cut?.face, facing, hairFront: rp.hairFront, hairBack: rp.hairBack });
+    if (!rig) { $('#rp-msg').textContent = problems.join(' '); return; }
+    rp.cut = made;
+    const canvases = {};
+    for (const f of files) {
+        const cv = document.createElement('canvas');
+        cv.width = f.image.width; cv.height = f.image.height;
+        const g = cv.getContext('2d');
+        const id = g.createImageData(f.image.width, f.image.height);
+        id.data.set(f.image.data);
+        g.putImageData(id, 0, 0);
+        canvases[f.name] = cv;
+    }
+    const read = readRig(rig);
+    if (!read.rig) { $('#rp-msg').textContent = read.problems.join(' '); return; }
+    const images = Object.fromEntries(read.rig.parts.filter(p => !p.overlay).map(p => [p.name, canvases[p.file]]));
+    const preview = document.createElement('canvas');
+    preview.width = rp.img.width; preview.height = rp.img.height;
+    const pg = preview.getContext('2d');
+    for (const p of read.rig.parts) if (!p.overlay) pg.drawImage(canvases[p.file], p.offset[0], p.offset[1]);
+    rp.built = { rig, canvases, preview };
+    setPerson(rp.who, { rig: read.rig, images, mask: canvases['face_mask.png'] || null }, `${name || 'picture'} (rigged here, facing ${facing})`);
+    $('#rp-zip').disabled = false;
+    $('#rp-msg').textContent = `${message} ${problems.length ? problems[0] : ''}`.trim();
+    drawRigPicture();
+}
+
+async function readPicture(file) {
+    const bmp = await createImageBitmap(file);
+    const t = document.createElement('canvas');
+    t.width = bmp.width; t.height = bmp.height;
+    const g = t.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    return { bmp, data: g.getImageData(0, 0, t.width, t.height) };
 }
 
 function wireRigPicture() {
     const c = $('#rp-canvas');
+    const labelSel = $('#rp-label');
+    for (let i = 1; i < LABELS.length; i++) labelSel.append(new Option(PART_LABELS[LABELS[i]] || LABELS[i], String(i)));
+    labelSel.append(new Option('Nothing (take it out)', '0'));
+    for (const r of $$('input[name="rp-mode"]')) r.addEventListener('change', () => {
+        const paint = rpMode() === 'paint';
+        if (paint && !rp.cut) {
+            if (!rp.keyed) { $('#rp-msg').textContent = 'Load a picture and press Build first.'; $('input[name="rp-mode"][value="joints"]').checked = true; return; }
+            rebuild('Built from the joints.');
+        }
+        $('#rp-brushbar').hidden = !paint;
+        c.style.cursor = paint ? 'crosshair' : 'grab';
+        drawRigPicture();
+    });
     $('#rp-pic').addEventListener('change', async (ev) => {
         const f = ev.target.files?.[0];
         ev.target.value = '';
         if (!f) return;
-        rp.img = await createImageBitmap(f);
-        const t = document.createElement('canvas');
-        t.width = rp.img.width; t.height = rp.img.height;
-        const g = t.getContext('2d');
-        g.drawImage(rp.img, 0, 0);
-        rp.data = g.getImageData(0, 0, t.width, t.height);
-        rp.joints = standardJoints(rp.img.width, rp.img.height);
-        rp.built = null;
+        const { bmp, data } = await readPicture(f);
+        rp.img = bmp;
+        rp.data = data;
+        rp.keyed = removeBackground(data, Number($('#rp-tol').value));
+        rp.joints = standardJoints(bmp.width, bmp.height, $('#rp-facing').value === 'front' ? 'front' : 'right');
+        rp.built = null; rp.cut = null; rp.undo = []; rp.redo = [];
         $('#rp-zip').disabled = true;
         if (!$('#rp-name').value) $('#rp-name').value = f.name.replace(/[-_ ]?master.*$/i, '').replace(/\.[a-z]+$/i, '');
-        $('#rp-msg').textContent = rp.img.width !== 832 || rp.img.height !== 1216
-            ? `The picture is ${rp.img.width} × ${rp.img.height}; the standard is 832 × 1216, so check every joint.`
-            : 'Drag each dot onto its joint, then build.';
+        $('#rp-msg').textContent = bmp.width !== 832 || bmp.height !== 1216
+            ? `The picture is ${bmp.width} × ${bmp.height}; the standard is 832 × 1216, so check every joint.`
+            : 'Drag each dot onto its joint (or load the DWPose file), then press Build.';
         drawRigPicture();
     });
+    $('#rp-tol').addEventListener('change', () => { if (rp.data) { rp.keyed = removeBackground(rp.data, Number($('#rp-tol').value)); rp.cut = null; $('#rp-msg').textContent = 'Background tolerance changed: press Build again.'; } });
     $('#rp-pose').addEventListener('change', async (ev) => {
         const f = ev.target.files?.[0];
         ev.target.value = '';
         if (!f || !rp.img) { $('#rp-msg').textContent = 'Load the picture first.'; return; }
-        try { rp.joints = jointsFromPose(JSON.parse(await f.text()), rp.img.width, rp.img.height); rp.built = null; $('#rp-msg').textContent = 'Joints placed from DWPose. Check them, then build.'; }
-        catch (err) { $('#rp-msg').textContent = err.message; }
+        try {
+            const before = rp.joints;
+            rp.joints = jointsFromPose(JSON.parse(await f.text()), rp.img.width, rp.img.height);
+            rp.undo.push({ kind: 'joints', before, after: rp.joints }); rp.redo = [];
+            rp.built = null; rp.cut = null;
+            $('#rp-msg').textContent = 'Joints placed from DWPose. Check them, then press Build.';
+        } catch (err) { $('#rp-msg').textContent = err.message; }
         drawRigPicture();
     });
+    const hairInput = (id, key, label) => $(id).addEventListener('change', async (ev) => {
+        const f = ev.target.files?.[0];
+        ev.target.value = '';
+        if (!f) return;
+        const { data } = await readPicture(f);
+        if (rp.img && (data.width !== rp.img.width || data.height !== rp.img.height)) { $('#rp-msg').textContent = `The ${label} picture is ${data.width} × ${data.height}; it must be the size of the master.`; return; }
+        rp[key] = data;
+        $('#rp-msg').textContent = `${label[0].toUpperCase()}${label.slice(1)} added: it moves with the head. Press Build.`;
+    });
+    $('#rp-haired').addEventListener('change', async (ev) => {
+        const f = ev.target.files?.[0];
+        ev.target.value = '';
+        if (!f) return;
+        if (!rp.keyed) { $('#rp-msg').textContent = 'Load the bald master first, then the same picture with hair.'; return; }
+        const { data } = await readPicture(f);
+        const split = splitHair(rp.keyed, removeBackground(data, Number($('#rp-tol').value)));
+        if (!split) { $('#rp-msg').textContent = `The picture with hair is ${data.width} × ${data.height}; it must be the size of the master.`; return; }
+        if (split.pixels < 50) { $('#rp-msg').textContent = 'No hair found: the two pictures look the same.'; return; }
+        rp.hairFront = split.front;
+        rp.hairBack = split.back;
+        $('#rp-msg').textContent = 'Hair split into front and back layers that move with the head. Press Build.';
+    });
+    hairInput('#rp-hairf', 'hairFront', 'front hair');
+    hairInput('#rp-hairb', 'hairBack', 'back hair');
+
     const at = (ev) => {
         const r = c.getBoundingClientRect();
         return [(ev.clientX - r.left) * c.width / r.width, (ev.clientY - r.top) * c.height / r.height];
     };
+    const brush = (p) => {
+        const radius = Number($('#rp-size').value) * c.width / c.getBoundingClientRect().width;
+        const label = Number(labelSel.value);
+        const changes = paintLabels(rp.cut.labels, (q) => rp.keyed.data[q * 4 + 3] > 8, c.width, c.height, p[0], p[1], radius, label);
+        if (changes.length) { rp.stroke.changes.push(...changes); drawRigPicture(); }
+    };
     c.addEventListener('pointerdown', (ev) => {
         if (!rp.joints) return;
         const p = at(ev);
+        if (rpMode() === 'paint') {
+            if (!rp.cut) return;
+            rp.stroke = { kind: 'paint', label: Number(labelSel.value), changes: [] };
+            c.setPointerCapture?.(ev.pointerId);
+            brush(p);
+            return;
+        }
         let best = null, bd = 30 * c.width / c.getBoundingClientRect().width;
         for (const [name, q] of Object.entries(rp.joints)) {
             const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
             if (d < bd) { bd = d; best = name; }
         }
-        if (best) { rp.drag = best; rp.built = null; c.setPointerCapture(ev.pointerId); }
+        if (best) { rp.drag = { name: best, before: rp.joints }; c.setPointerCapture?.(ev.pointerId); }
     });
-    c.addEventListener('pointermove', (ev) => { if (rp.drag) { rp.joints[rp.drag] = at(ev); drawRigPicture(); } });
-    c.addEventListener('pointerup', () => { rp.drag = null; });
-    $('#rp-build').addEventListener('click', () => {
-        if (!rp.data) { $('#rp-msg').textContent = 'Load the picture first.'; return; }
-        const cut = removeBackground(rp.data, Number($('#rp-tol').value));
-        const name = $('#rp-name').value.trim();
-        const { rig, files, problems } = buildRig(cut, rp.joints, name);
-        if (!rig) { $('#rp-msg').textContent = problems.join(' '); return; }
-        const canvases = {};
-        for (const f of files) {
-            const cv = document.createElement('canvas');
-            cv.width = f.image.width; cv.height = f.image.height;
-            const g = cv.getContext('2d');
-            const id = g.createImageData(f.image.width, f.image.height);
-            id.data.set(f.image.data);
-            g.putImageData(id, 0, 0);
-            canvases[f.name] = cv;
-        }
-        const read = readRig(rig);
-        if (!read.rig) { $('#rp-msg').textContent = read.problems.join(' '); return; }
-        const images = Object.fromEntries(read.rig.parts.filter(p => !p.overlay).map(p => [p.name, canvases[p.file]]));
-        const preview = document.createElement('canvas');
-        preview.width = rp.img.width; preview.height = rp.img.height;
-        const pg = preview.getContext('2d');
-        for (const p of read.rig.parts) if (!p.overlay) pg.drawImage(canvases[p.file], p.offset[0], p.offset[1]);
-        rp.built = { rig, canvases, preview };
-        setPerson(rp.who, { rig: read.rig, images, mask: canvases['face_mask.png'] || null }, `${name || 'picture'} (rigged here)`);
-        $('#rp-zip').disabled = false;
-        $('#rp-msg').textContent = `${cut.keyed ? 'Background removed. ' : ''}Built ${read.rig.parts.length - 1} parts${problems.length ? ` (${problems[0]})` : ''}. The picture now shows the parts put back together: it should look like the original.`;
+    c.addEventListener('pointermove', (ev) => {
+        if (rp.stroke) { brush(at(ev)); return; }
+        if (!rp.drag) return;
+        rp.joints = moveJoint(rp.joints, rp.drag.name, at(ev), $('#rp-sym').checked);
         drawRigPicture();
     });
+    c.addEventListener('pointerup', () => {
+        if (rp.stroke) {
+            if (rp.stroke.changes.length) { rp.undo.push(rp.stroke); rp.redo = []; rebuild('Updated the parts.'); }
+            rp.stroke = null;
+            return;
+        }
+        if (rp.drag) {
+            rp.undo.push({ kind: 'joints', before: rp.drag.before, after: rp.joints }); rp.redo = [];
+            rp.built = null; rp.cut = null;
+            rp.drag = null;
+            drawRigPicture();
+        }
+    });
+    $('#rp-build').addEventListener('click', () => {
+        if (!rp.keyed) { $('#rp-msg').textContent = 'Load the picture first.'; return; }
+        if (rpMode() !== 'paint') rp.cut = null;
+        rebuild(`${rp.keyed.keyed ? 'Background removed. ' : ''}Built. Press Test the rig (top bar) to see it bend, or Fix parts with a brush.`);
+    });
+    $('#rp-undo').addEventListener('click', rigUndo);
+    $('#rp-redo').addEventListener('click', rigRedo);
     $('#rp-zip').addEventListener('click', async () => {
         if (!rp.built) return;
         const files = [{ name: 'rig/rig.json', data: JSON.stringify(rp.built.rig, null, 2) }];

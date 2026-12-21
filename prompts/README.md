@@ -7,5 +7,6 @@ source (`tools/make_workflows.py` copies them in) and the place to read why each
 |---|---|---|
 | [sdxl-base.md](sdxl-base.md) | 1. The neutral master picture, in the shared pose | Your SDXL checkpoint + an SDXL OpenPose ControlNet |
 | [qwen-image-2.1-expressions.md](qwen-image-2.1-expressions.md) | 2. Every other expression, changing only the face | Qwen Image 2.1 |
+| [qwen-image-2.1-hair.md](qwen-image-2.1-hair.md) | Optional: a bald master and its hair, so long hair moves with the head | Qwen Image 2.1 |
 
 Step 3 (cutting the master into body parts) needs no prompt: See-through and DWPose read the picture itself.

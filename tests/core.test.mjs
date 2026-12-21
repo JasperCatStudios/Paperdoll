@@ -126,9 +126,9 @@ test('clip files with unknown channels, targets or parts are reported', () => {
 test('pair draw order puts the arm that goes behind the partner first', () => {
     const order = pairDrawOrder([
         { key: 'f', parts: ['torso', 'head'] },
-        { key: 'l', parts: ['arm_far_upper', 'torso', 'head'], layers: { arm_far_upper: 'behind_partner' } },
+        { key: 'l', parts: ['arm_L_upper', 'torso', 'head'], layers: { arm_L_upper: 'behind_partner' } },
     ]);
-    assert.deepEqual(order.map(x => `${x.key}.${x.part}`), ['l.arm_far_upper', 'f.torso', 'f.head', 'l.torso', 'l.head']);
+    assert.deepEqual(order.map(x => `${x.key}.${x.part}`), ['l.arm_L_upper', 'f.torso', 'f.head', 'l.torso', 'l.head']);
 });
 
 test('placing and mirroring keep the feet on the box bottom', () => {
@@ -167,16 +167,16 @@ test('speakers and solo tags are read per speaker', () => {
 test('a pair clip can move an arm behind or over the partner from one key to the next', () => {
     const { clip, problems } = readClip({
         clip: 'x', seconds: 2, loop: false,
-        lead: [{ t: 0, head: 0 }, { t: 0.5, layers: { arm_far_lower: 'behind_partner' } }, { t: 1.5, layers: { arm_far_lower: 'normal' }, order: 'back' }],
-        follow: [{ t: 0, head: 0 }, { t: 1, layers: { arm_near_lower: 'over_partner' } }],
-        layers: { lead: { arm_far_upper: 'behind_partner' } },
+        lead: [{ t: 0, head: 0 }, { t: 0.5, layers: { arm_L_lower: 'behind_partner' } }, { t: 1.5, layers: { arm_L_lower: 'normal' }, order: 'back' }],
+        follow: [{ t: 0, head: 0 }, { t: 1, layers: { arm_R_lower: 'over_partner' } }],
+        layers: { lead: { arm_L_upper: 'behind_partner' } },
     });
     assert.deepEqual(problems, []);
-    assert.deepEqual(sampleClip(clip, 'lead', 0.2).layers, { arm_far_upper: 'behind_partner' });
-    assert.deepEqual(sampleClip(clip, 'lead', 0.7).layers, { arm_far_upper: 'behind_partner', arm_far_lower: 'behind_partner' });
-    assert.deepEqual(sampleClip(clip, 'lead', 1.6).layers, { arm_far_upper: 'behind_partner' });
+    assert.deepEqual(sampleClip(clip, 'lead', 0.2).layers, { arm_L_upper: 'behind_partner' });
+    assert.deepEqual(sampleClip(clip, 'lead', 0.7).layers, { arm_L_upper: 'behind_partner', arm_L_lower: 'behind_partner' });
+    assert.deepEqual(sampleClip(clip, 'lead', 1.6).layers, { arm_L_upper: 'behind_partner' });
     assert.equal(sampleClip(clip, 'lead', 1.6).order, 'back');
-    assert.deepEqual(sampleClip(clip, 'follow', 1.2).layers, { arm_near_lower: 'over_partner' });
+    assert.deepEqual(sampleClip(clip, 'follow', 1.2).layers, { arm_R_lower: 'over_partner' });
     const bad = readClip({ clip: 'y', seconds: 1, lead: [{ t: 0, layers: { tentacle: 'behind_partner', head: 'sideways' } }], follow: [{ t: 0 }] });
     assert.ok(bad.problems.some(p => /Unknown part "tentacle"/.test(p)));
     assert.ok(bad.problems.some(p => /must be one of/.test(p)));
@@ -184,8 +184,8 @@ test('a pair clip can move an arm behind or over the partner from one key to the
 
 test('the back person\'s arm can be drawn over the person in front', () => {
     const order = pairDrawOrder([
-        { key: 'f', parts: ['arm_far_lower', 'torso'], layers: { arm_far_lower: 'over_partner' } },
+        { key: 'f', parts: ['arm_L_lower', 'torso'], layers: { arm_L_lower: 'over_partner' } },
         { key: 'l', parts: ['torso', 'head'] },
     ]);
-    assert.deepEqual(order.map(x => `${x.key}.${x.part}`), ['f.torso', 'l.torso', 'l.head', 'f.arm_far_lower']);
+    assert.deepEqual(order.map(x => `${x.key}.${x.part}`), ['f.torso', 'l.torso', 'l.head', 'f.arm_L_lower']);
 });

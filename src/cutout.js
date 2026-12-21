@@ -2,25 +2,61 @@
  * Making a rig from one picture in the browser: the animator's "Rig a picture". It is the quick mode of
  * tools/build_rig.py in JavaScript: the background is removed (a flat background is keyed out from the edges), you
  * place the joints, and the parts are cut straight from the picture along the bones. Nothing hidden behind an arm is
- * painted in, so it works best on the standard pose with the arms clear of the body.
+ * painted in, so it works best with the arms clear of the body (the standard pose or a T-pose).
+ *
+ * The cut is a part label for every pixel (see LABELS), so it can be fixed by hand with a brush afterwards.
+ * Hair can come as separate pictures (a bald master plus front and back hair layers), which become their own parts on
+ * the head.
  *
  * Pictures here are { width, height, data } with RGBA bytes, like ImageData.
  */
 
-import { RIG_VERSION, JOINTS } from './rig-spec.js';
+import { RIG_VERSION, JOINTS, STANDARD_POSES, partOrder } from './rig-spec.js';
 
-/** The joints drawn in the standard pose file (workflow/poses), for an 832 x 1216 picture. */
-export const STANDARD_JOINTS = {
-    nose: [440, 178], neck: [410, 282],
-    shoulder_R: [325, 298], elbow_R: [268, 462], wrist_R: [210, 615],
-    shoulder_L: [476, 292], elbow_L: [520, 458], wrist_L: [560, 610],
-    hip_R: [368, 612], knee_R: [352, 862], ankle_R: [335, 1110],
-    hip_L: [452, 608], knee_L: [470, 856], ankle_L: [488, 1100],
+/** The parts a cut assigns pixels to; index 0 is "not part of the character". */
+export const LABELS = ['', 'torso', 'head', 'arm_R_upper', 'arm_R_lower', 'arm_L_upper', 'arm_L_lower', 'leg_R', 'leg_L'];
+const L = Object.fromEntries(LABELS.map((n, i) => [n, i]));
+
+const BONE_OF = {
+    arm_L_upper: 'upper_arm_L', arm_L_lower: 'forearm_L', leg_L: 'thigh_L', leg_R: 'thigh_R', torso: 'torso',
+    head: 'head', arm_R_upper: 'upper_arm_R', arm_R_lower: 'forearm_R', hair_front: 'head', hair_back: 'head',
 };
 
-export function standardJoints(width, height) {
+export function standardJoints(width, height, facing = 'right') {
+    const std = STANDARD_POSES[facing === 'front' ? 'front' : 'right'];
     const sx = width / 832, sy = height / 1216;
-    return Object.fromEntries(Object.entries(STANDARD_JOINTS).map(([k, [x, y]]) => [k, [x * sx, y * sy]]));
+    return Object.fromEntries(Object.entries(std).map(([k, [x, y]]) => [k, [x * sx, y * sy]]));
+}
+export const STANDARD_JOINTS = STANDARD_POSES.right;
+
+/** Which way a character faces, from its joints: square to the viewer when the nose sits over the neck. */
+export function guessFacing(j) {
+    const span = Math.abs(j.shoulder_L[0] - j.shoulder_R[0]) || 1;
+    const off = (j.nose[0] - j.neck[0]) / span;
+    const mid = (j.shoulder_L[0] + j.shoulder_R[0]) / 2;
+    const tilt = (j.neck[0] - mid) / span;
+    if (Math.abs(off) < 0.12 && Math.abs(tilt) < 0.12) return 'front';
+    return off < 0 ? 'left' : 'right';
+}
+
+/** The pairs of joints that mirror each other, for symmetry while placing them. */
+export const MIRROR = {
+    shoulder_R: 'shoulder_L', elbow_R: 'elbow_L', wrist_R: 'wrist_L', hip_R: 'hip_L', knee_R: 'knee_L', ankle_R: 'ankle_L',
+    shoulder_L: 'shoulder_R', elbow_L: 'elbow_R', wrist_L: 'wrist_R', hip_L: 'hip_R', knee_L: 'knee_R', ankle_L: 'ankle_R',
+};
+
+/**
+ * Moves one joint; with symmetry on, its partner on the other side moves to the mirror place across the body's middle
+ * (the neck's x), and moving the nose or neck sideways moves nothing else.
+ */
+export function moveJoint(joints, name, p, symmetric = false) {
+    const out = { ...joints, [name]: [p[0], p[1]] };
+    const twin = MIRROR[name];
+    if (symmetric && twin) {
+        const cx = out.neck[0];
+        out[twin] = [2 * cx - p[0], p[1]];
+    }
+    return out;
 }
 
 /** The 14 joints from a DWPose / OpenPose keypoints JSON (Save Pose Keypoints), in pixels of a picture this size. */
@@ -72,7 +108,6 @@ export function removeBackground(img, tolerance = 18) {
         if (y > 0) push(p - w);
         if (y < h - 1) push(p + w);
     }
-    // Soften the one-pixel edge so the cut-out does not look jagged.
     for (let p = 0; p < w * h; p++) {
         if (seen[p]) continue;
         const x = p % w, y = (p / w) | 0;
@@ -97,8 +132,8 @@ function segDist(px, py, a, b) {
 /** How far the picture reaches on each side of the bone a-b at fraction t (see build_rig.py half_widths). */
 function halfWidths(alpha, w, h, a, b, t, limit) {
     const cx = a[0] + (b[0] - a[0]) * t, cy = a[1] + (b[1] - a[1]) * t;
-    const L = dist(a, b) || 1;
-    const nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+    const len = dist(a, b) || 1;
+    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
     return [1, -1].map(sign => {
         let reach = 0, gap = 0, d = 0;
         while (d < limit) {
@@ -128,139 +163,278 @@ function armRadius(alpha, w, h, s, e, wr, upperLen) {
 }
 
 /**
- * Cuts the parts. Returns, for each part, a mask (one byte per pixel) over the whole picture, plus the face mask.
+ * Gives small islands of a part to the part around them: a fingertip the arm missed joins the hand, a lock of hair
+ * cut off from the head joins the head. Each part keeps its largest piece; any other piece goes to the part it
+ * touches most. Changes `labels` in place.
  */
-export function cutMasks(img, j) {
+export function tidyLabels(labels, w, h) {
+    const comp = new Int32Array(w * h).fill(-1);
+    const pieces = [];
+    const stack = [];
+    for (let p0 = 0; p0 < w * h; p0++) {
+        if (!labels[p0] || comp[p0] >= 0) continue;
+        const lab = labels[p0], id = pieces.length;
+        const piece = { lab, pixels: [], touch: new Map() };
+        comp[p0] = id; stack.push(p0);
+        while (stack.length) {
+            const p = stack.pop();
+            piece.pixels.push(p);
+            const x = p % w;
+            for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+                if (q < 0 || q >= w * h || !labels[q]) continue;
+                if (labels[q] === lab) { if (comp[q] < 0) { comp[q] = id; stack.push(q); } }
+                else piece.touch.set(labels[q], (piece.touch.get(labels[q]) || 0) + 1);
+            }
+        }
+        pieces.push(piece);
+    }
+    const biggest = new Map();
+    for (const pc of pieces) if (!biggest.has(pc.lab) || pc.pixels.length > biggest.get(pc.lab).pixels.length) biggest.set(pc.lab, pc);
+    let moved = 0;
+    for (const pc of pieces) {
+        if (biggest.get(pc.lab) === pc || !pc.touch.size) continue;
+        const to = [...pc.touch.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        for (const p of pc.pixels) labels[p] = to;
+        moved += pc.pixels.length;
+    }
+    return moved;
+}
+
+/**
+ * Cuts the picture into parts: a label (index into LABELS) for every pixel, plus the face mask.
+ *
+ * - Head: everything above the neck line between the shoulders (so a tall ponytail stays with the head).
+ * - Arms: the pixels in a capsule along shoulder, elbow, wrist and on past the hand, measured to the arm's thickness.
+ * - Legs: everything below the hip line, split by which leg it is nearest.
+ * - Body: the rest, from the neck to the hips.
+ */
+export function cutLabels(img, j) {
     const { width: w, height: h, data } = img;
     const n = w * h;
     const alpha = new Uint8Array(n);
     for (let p = 0; p < n; p++) alpha[p] = data[p * 4 + 3] > 8 ? 1 : 0;
+    const labels = new Uint8Array(n);
     const neck = j.neck, nose = j.nose;
     const nn = dist(neck, nose);
-    const headR = 1.45 * nn * 1.6;
-    const faceR = 0.9 * nn;
+    const neckLine = neck[1] - 0.12 * nn;
+    const sx0 = Math.min(j.shoulder_R[0], j.shoulder_L[0]), sx1 = Math.max(j.shoulder_R[0], j.shoulder_L[0]);
+    const margin = 0.2 * (sx1 - sx0);
     const hipsY = (j.hip_R[1] + j.hip_L[1]) / 2;
-    const masks = {};
-    for (const name of ['head', 'arm_near_upper', 'arm_near_lower', 'arm_far_upper', 'arm_far_lower', 'leg_near', 'leg_far', 'torso']) masks[name] = new Uint8Array(n);
+    const faceR = 0.9 * nn;
     const face = new Uint8Array(n);
-    const taken = new Uint8Array(n);
 
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h && y < neckLine; y++) for (let x = Math.max(0, Math.floor(sx0 - margin)); x <= Math.min(w - 1, Math.ceil(sx1 + margin)); x++) {
         const p = y * w + x;
         if (!alpha[p]) continue;
-        if (y < neck[1] - 0.12 * nn && Math.hypot(x - nose[0], y - nose[1]) <= headR) {
-            masks.head[p] = 1; taken[p] = 1;
-            if (Math.hypot(x - nose[0], y - nose[1]) <= faceR) face[p] = 1;
-        }
+        labels[p] = L.head;
+        if (Math.hypot(x - nose[0], y - nose[1]) <= faceR) face[p] = 1;
     }
-    for (const [side, nf] of [['R', 'near'], ['L', 'far']]) {
+    for (const side of ['R', 'L']) {
         const s = j[`shoulder_${side}`], e = j[`elbow_${side}`], wr = j[`wrist_${side}`];
         const upperLen = dist(s, e), lowerLen = dist(e, wr);
         const free = new Uint8Array(n);
-        for (let p = 0; p < n; p++) free[p] = alpha[p] && !taken[p] ? 1 : 0;
+        for (let p = 0; p < n; p++) free[p] = alpha[p] && !labels[p] ? 1 : 0;
         const r = armRadius(free, w, h, s, e, wr, upperLen);
         const start = lerp(s, e, 0.16);
-        const handEnd = lerp(e, wr, 1 + 0.55 * Math.min(1, upperLen / Math.max(lowerLen, 1)));
-        const maxY = hipsY + 0.6 * lowerLen;
-        const up = masks[`arm_${nf}_upper`], low = masks[`arm_${nf}_lower`];
-        for (let y = 0; y < h; y++) {
-            if (y > maxY) break;
-            for (let x = 0; x < w; x++) {
-                const p = y * w + x;
-                if (!free[p]) continue;
-                const dUp = segDist(x, y, start, e), dLow = segDist(x, y, e, handEnd);
-                if (Math.min(dUp, dLow) > r) continue;
-                taken[p] = 1;
-                if (dLow < dUp) low[p] = 1; else up[p] = 1;
-                if (Math.hypot(x - e[0], y - e[1]) <= r * 0.95) { up[p] = 1; low[p] = 1; }
-            }
+        const handEnd = lerp(e, wr, 1 + 0.9 * Math.min(1, upperLen / Math.max(lowerLen, 1)));
+        const up = L[`arm_${side}_upper`], low = L[`arm_${side}_lower`];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const p = y * w + x;
+            if (!free[p]) continue;
+            const dUp = segDist(x, y, start, e), dLow = segDist(x, y, e, handEnd);
+            if (Math.min(dUp, dLow) > r) continue;
+            labels[p] = dLow < dUp ? low : up;
         }
     }
-    const legTop = hipsY + 0.25 * dist(j.hip_R, j.knee_R);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const p = y * w + x;
-        if (!alpha[p] || taken[p]) continue;
-        if (y > legTop) {
+        if (!alpha[p] || labels[p]) continue;
+        if (y > hipsY) {
             const dR = Math.min(segDist(x, y, j.hip_R, j.knee_R), segDist(x, y, j.knee_R, j.ankle_R));
             const dL = Math.min(segDist(x, y, j.hip_L, j.knee_L), segDist(x, y, j.knee_L, j.ankle_L));
-            (dR <= dL ? masks.leg_near : masks.leg_far)[p] = 1;
-        } else masks.torso[p] = 1;
+            labels[p] = dR <= dL ? L.leg_R : L.leg_L;
+        } else labels[p] = L.torso;
     }
-    // The torso keeps small discs at the shoulders so an arm's root never shows a gap.
-    for (const side of ['R', 'L']) {
-        const s = j[`shoulder_${side}`], e = j[`elbow_${side}`];
-        const c = lerp(s, e, 0.12), r = Math.max(10, 0.22 * dist(s, e));
-        for (let y = Math.max(0, Math.floor(c[1] - r)); y <= Math.min(h - 1, Math.ceil(c[1] + r)); y++) {
-            for (let x = Math.max(0, Math.floor(c[0] - r)); x <= Math.min(w - 1, Math.ceil(c[0] + r)); x++) {
-                const p = y * w + x;
-                if (alpha[p] && !masks.head[p] && Math.hypot(x - c[0], y - c[1]) <= r) masks.torso[p] = 1;
-            }
-        }
+    tidyLabels(labels, w, h);
+    for (let p = 0; p < n; p++) if (labels[p] !== L.head) face[p] = 0;
+    return { labels, face };
+}
+
+/** Kept for 0.1 callers: the masks per part. */
+export function cutMasks(img, j) {
+    const { labels, face } = cutLabels(img, j);
+    const masks = {};
+    for (let i = 1; i < LABELS.length; i++) {
+        const m = new Uint8Array(labels.length);
+        for (let p = 0; p < labels.length; p++) if (labels[p] === i) m[p] = 1;
+        masks[LABELS[i]] = m;
     }
     return { masks, face };
 }
 
-function bbox(mask, w, h, pad = 2) {
+/**
+ * Brushes part of the cut by hand: every pixel of the character inside the circle goes to `label` (0 takes it out of
+ * every part). Returns the changes, [pixel, old label] pairs, for undo.
+ */
+export function paintLabels(labels, alphaOf, w, h, cx, cy, radius, label) {
+    const changes = [];
+    const r2 = radius * radius;
+    for (let y = Math.max(0, Math.floor(cy - radius)); y <= Math.min(h - 1, Math.ceil(cy + radius)); y++) {
+        for (let x = Math.max(0, Math.floor(cx - radius)); x <= Math.min(w - 1, Math.ceil(cx + radius)); x++) {
+            if ((x - cx) ** 2 + (y - cy) ** 2 > r2) continue;
+            const p = y * w + x;
+            if (!alphaOf(p) || labels[p] === label) continue;
+            changes.push(p, labels[p]);
+            labels[p] = label;
+        }
+    }
+    return changes;
+}
+
+function bboxOf(test, w, h, pad = 2) {
     let x0 = w, y0 = h, x1 = -1, y1 = -1;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (!mask[y * w + x]) continue;
+        if (!test(y * w + x)) continue;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
     if (x1 < 0) return null;
     return [Math.max(0, x0 - pad), Math.max(0, y0 - pad), Math.min(w, x1 + 1 + pad), Math.min(h, y1 + 1 + pad)];
 }
 
-function crop(img, mask, box, alphaOnly = false) {
+function crop(img, test, box, alphaOnly = false) {
     const [x0, y0, x1, y1] = box;
     const cw = x1 - x0, chh = y1 - y0;
     const out = new Uint8ClampedArray(cw * chh * 4);
     for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
         const p = (y + y0) * img.width + (x + x0);
         const q = (y * cw + x) * 4;
-        if (!mask[p]) continue;
+        if (!test(p)) continue;
         if (alphaOnly) { out[q] = out[q + 1] = out[q + 2] = 255; out[q + 3] = img.data[p * 4 + 3]; continue; }
         out[q] = img.data[p * 4]; out[q + 1] = img.data[p * 4 + 1]; out[q + 2] = img.data[p * 4 + 2]; out[q + 3] = img.data[p * 4 + 3];
     }
     return { width: cw, height: chh, data: out };
 }
 
-const BONE_OF = {
-    arm_far_upper: 'upper_arm_L', arm_far_lower: 'forearm_L', leg_far: 'thigh_L', leg_near: 'thigh_R', torso: 'torso',
-    head: 'head', arm_near_upper: 'upper_arm_R', arm_near_lower: 'forearm_R',
-};
-const ORDER = ['arm_far_upper', 'arm_far_lower', 'leg_far', 'leg_near', 'torso', 'head', 'arm_near_upper', 'arm_near_lower'];
-
 /**
- * A whole rig from a transparent picture and its joints: rig.json and the part pictures to save beside it.
- * @returns {{ rig: object, files: { name: string, image: { width, height, data } }[], problems: string[] }}
+ * A whole rig from a transparent picture, its joints and (optionally) a cut already made or fixed by hand, plus
+ * optional hair layers the same size as the picture.
+ *
+ * @param {{ labels?: Uint8Array, face?: Uint8Array, facing?: string, hairFront?: object, hairBack?: object }} [opts]
+ * @returns {{ rig: object, files: { name: string, image: { width, height, data } }[], problems: string[], cut: object }}
  */
-export function buildRig(img, joints, name = '') {
+export function buildRig(img, joints, name = '', opts = {}) {
     const problems = [];
     for (const k of JOINTS) if (!joints[k]) problems.push(`The ${k} joint is not placed.`);
-    if (problems.length) return { rig: null, files: [], problems };
-    const { masks, face } = cutMasks(img, joints);
+    if (problems.length) return { rig: null, files: [], problems, cut: null };
+    const cut = opts.labels ? { labels: opts.labels, face: opts.face || new Uint8Array(img.width * img.height) } : cutLabels(img, joints);
     const { width: w, height: h } = img;
+    const facing = opts.facing || guessFacing(joints);
     const files = [];
     const parts = [];
-    for (const part of ORDER) {
-        const box = bbox(masks[part], w, h);
+    const extra = { hair_back: opts.hairBack, hair_front: opts.hairFront };
+    const nn = dist(joints.neck, joints.nose);
+    const bandTop = joints.neck[1] - 0.12 * nn, bandBottom = joints.neck[1] + 0.12 * nn;
+    const sx0 = Math.min(joints.shoulder_R[0], joints.shoulder_L[0]), sx1 = Math.max(joints.shoulder_R[0], joints.shoulder_L[0]);
+    const hipsY = (joints.hip_R[1] + joints.hip_L[1]) / 2;
+    const thigh = dist(joints.hip_R, joints.knee_R);
+    const hipBand = (p) => {
+        const y = (p / w) | 0;
+        return y >= hipsY && y <= hipsY + 0.12 * thigh;
+    };
+    const neckBand = (p) => {
+        const y = (p / w) | 0, x = p % w;
+        return y >= bandTop && y <= bandBottom && x > sx0 && x < sx1;
+    };
+    for (const part of partOrder(facing)) {
+        if (part === 'face') continue;
+        if (extra[part]) {
+            const hair = extra[part];
+            if (hair.width !== w || hair.height !== h) { problems.push(`The ${part.replace('_', ' ')} picture must be ${w} × ${h} like the master.`); continue; }
+            const test = (p) => hair.data[p * 4 + 3] > 8;
+            const box = bboxOf(test, w, h);
+            if (!box) continue;
+            files.push({ name: `${part}.png`, image: crop(hair, test, box) });
+            parts.push({ name: part, file: `${part}.png`, offset: [box[0], box[1]], bone: BONE_OF[part] });
+            continue;
+        }
+        const label = L[part];
+        if (!label) continue;
+        // The head also keeps a thin band of the body under the neck line, so a tilted head shows no gap.
+        // Likewise the body keeps a band of the legs under the hip line, so a lean shows no gap at the waist.
+        const test = part === 'head' ? (p) => cut.labels[p] === label || (cut.labels[p] === L.torso && neckBand(p))
+            : part === 'torso' ? (p) => cut.labels[p] === label || ((cut.labels[p] === L.leg_R || cut.labels[p] === L.leg_L) && hipBand(p))
+                : (p) => cut.labels[p] === label;
+        const box = bboxOf(test, w, h);
         if (!box) { if (part === 'torso' || part === 'head') problems.push(`The ${part} came out empty: check the joints.`); continue; }
-        files.push({ name: `${part}.png`, image: crop(img, masks[part], box) });
+        files.push({ name: `${part}.png`, image: crop(img, test, box) });
         parts.push({ name: part, file: `${part}.png`, offset: [box[0], box[1]], bone: BONE_OF[part] });
     }
     const rig = {
-        paperdoll: RIG_VERSION, name, size: [w, h], facing: 'right', source: 'animator',
+        paperdoll: RIG_VERSION, name, size: [w, h], facing, source: 'animator',
         joints: Object.fromEntries(JOINTS.map(k => [k, joints[k].map(v => Math.round(v * 10) / 10)])),
         anchors: {}, parts,
     };
-    const headBox = bbox(masks.head, w, h, 0);
+    const headTest = (p) => cut.labels[p] === L.head || (opts.hairFront?.data[p * 4 + 3] > 8) || (opts.hairBack?.data[p * 4 + 3] > 8);
+    const headBox = bboxOf(headTest, w, h, 0);
     if (headBox) rig.anchors.head_top = [Math.round(joints.nose[0]), headBox[1]];
-    const fb = bbox(face, w, h, 0);
+    const fb = bboxOf(p => cut.face[p], w, h, 0);
     if (fb) {
         const grow = Math.round(0.08 * Math.max(fb[2] - fb[0], fb[3] - fb[1]));
         const box = [Math.max(0, fb[0] - grow), Math.max(0, fb[1] - grow), Math.min(w, fb[2] + grow), Math.min(h, fb[3] + grow)];
-        files.push({ name: 'face_mask.png', image: crop(img, face, box, true) });
+        files.push({ name: 'face_mask.png', image: crop(img, p => cut.face[p], box, true) });
         rig.face = { box: [box[0], box[1], box[2] - box[0], box[3] - box[1]], mask: 'face_mask.png' };
     }
-    return { rig, files, problems };
+    return { rig, files, problems, cut };
+}
+
+/**
+ * Splits the hair off a second copy of the master that has hair, when the master itself is bald (made from it with
+ * Qwen Image 2.1, or the other way round, so the two line up pixel for pixel). Hair over the bald figure is front
+ * hair; hair beside or behind it is back hair. Both come back the size of the master, transparent elsewhere.
+ *
+ * @param {{ width, height, data }} bald the bald master, background removed
+ * @param {{ width, height, data }} haired the same picture with hair, background removed
+ * @param {number} [tolerance] colour difference (0 to 255, per channel) that counts as changed
+ * @returns {{ front, back, pixels: number } | null} null when the sizes differ
+ */
+export function splitHair(bald, haired, tolerance = 28) {
+    const { width: w, height: h } = bald;
+    if (haired.width !== w || haired.height !== h) return null;
+    const changed = new Uint8Array(w * h);
+    for (let p = 0; p < w * h; p++) {
+        const a = haired.data[p * 4 + 3];
+        if (a <= 8) continue;
+        const ba = bald.data[p * 4 + 3];
+        let d = 0;
+        for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(haired.data[p * 4 + c] - bald.data[p * 4 + c]));
+        if (ba <= 8 || d > tolerance) changed[p] = 1;
+    }
+    // Drop specks (a slightly different shade on a sleeve is not hair): keep pieces of at least 0.05% of the picture.
+    const seen = new Uint8Array(w * h);
+    const min = Math.max(24, Math.round(w * h * 0.0005));
+    const stack = [];
+    for (let p0 = 0; p0 < w * h; p0++) {
+        if (!changed[p0] || seen[p0]) continue;
+        const piece = [];
+        seen[p0] = 1; stack.push(p0);
+        while (stack.length) {
+            const p = stack.pop();
+            piece.push(p);
+            const x = p % w;
+            for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+                if (q >= 0 && q < w * h && changed[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+            }
+        }
+        if (piece.length < min) for (const p of piece) changed[p] = 0;
+    }
+    const front = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    const back = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    let pixels = 0;
+    for (let p = 0; p < w * h; p++) {
+        if (!changed[p]) continue;
+        pixels++;
+        const to = bald.data[p * 4 + 3] > 8 ? front : back;
+        for (let c = 0; c < 4; c++) to.data[p * 4 + c] = haired.data[p * 4 + c];
+    }
+    return { front, back, pixels };
 }
