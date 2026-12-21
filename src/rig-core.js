@@ -7,7 +7,13 @@
  * positive clockwise on screen. A matrix is [a, b, c, d, e, f] as in CanvasRenderingContext2D.setTransform.
  */
 
-import { RIG_VERSION, JOINTS, BONES, ARMS, PARTS, PART_NAMES, BONE_NAMES, ANCHORS, ROOT_CHANNELS, REACH_CHANNELS } from './rig-spec.js';
+import {
+    RIG_VERSION, JOINTS, BONES, ARMS, PARTS, PART_NAMES, BONE_NAMES, ANCHORS, ROOT_CHANNELS, REACH_CHANNELS, OLD_PART_NAMES,
+    STANDARD_POSES, FITTED_BONES, EXTRA_JOINTS, partOrder,
+} from './rig-spec.js';
+
+/** A part name as it is now (0.1 rigs and clips said near and far). */
+export const partName = (name) => OLD_PART_NAMES[name] || name;
 
 const DEG = Math.PI / 180;
 
@@ -65,6 +71,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /* ---- reading a rig ----------------------------------------------------------------------------------------------- */
 
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,120}\.(png|webp)$/i;
+const HAND_SHAPE = /^[a-z0-9_-]{1,30}$/;
 
 function point(v) {
     return Array.isArray(v) && v.length >= 2 && v.slice(0, 2).every(n => Number.isFinite(Number(n)))
@@ -93,10 +100,15 @@ export function readRig(raw) {
         else problems.push(`rig.json is missing the joint ${j}.`);
     }
 
+    for (const j of EXTRA_JOINTS) {
+        const p = point(raw.joints?.[j]);
+        if (p) joints[j] = p;
+    }
+
     const parts = [];
     const seen = new Set();
     for (const p of Array.isArray(raw.parts) ? raw.parts : []) {
-        const name = String(p?.name ?? '');
+        const name = partName(String(p?.name ?? ''));
         if (!PART_NAMES.includes(name) || seen.has(name)) continue;
         const spec = PARTS.find(x => x.name === name);
         if (spec.overlay) continue; // the face is drawn from the expression sprite, see raw.face
@@ -119,22 +131,50 @@ export function readRig(raw) {
         face = { box, mask: SAFE_FILE.test(mask) && !mask.includes('..') ? mask : '' };
     }
 
-    if (!size || Object.keys(joints).length < JOINTS.length || version !== RIG_VERSION) return { rig: null, problems };
+    if (!size || !JOINTS.every(k => joints[k]) || version !== RIG_VERSION) return { rig: null, problems };
     if (!parts.length) return { rig: null, problems: [...problems, 'rig.json has no usable parts.'] };
 
-    const facing = raw.facing === 'left' ? 'left' : 'right';
+    // Hand shapes: other pictures of a hand (a fist, pointing...) to swap in. Each names a hand part and its file.
+    const hands = {};
+    for (const [rawShape, spec] of Object.entries(raw.hands && typeof raw.hands === 'object' ? raw.hands : {})) {
+        const shape = String(rawShape).trim().toLowerCase();
+        if (!HAND_SHAPE.test(shape)) { problems.push(`Hand shape "${rawShape}" needs a plain name.`); continue; }
+        for (const [part, pic] of Object.entries(spec || {})) {
+            if (part !== 'hand_R' && part !== 'hand_L') { problems.push(`Hand shape ${shape} names "${part}"; use hand_R or hand_L.`); continue; }
+            if (!seen.has(part)) { problems.push(`Hand shape ${shape} needs the rig's own ${part} part first.`); continue; }
+            const file = String(pic?.file ?? '');
+            if (!SAFE_FILE.test(file) || file.includes('..')) { problems.push(`Hand shape ${shape} has an unusable file name.`); continue; }
+            (hands[shape] ||= {})[part] = { file, offset: point(pic.offset) || [0, 0] };
+        }
+    }
+
+    const facing = raw.facing === 'left' ? 'left' : raw.facing === 'front' ? 'front' : 'right';
+    const order = partOrder(facing);
     const rig = {
         name: String(raw.name ?? '').slice(0, 80),
         size,
         facing,
-        joints: { ...joints, hips: lerpPt(joints.hip_R, joints.hip_L, 0.5) },
-        parts: PARTS.filter(s => s.overlay || seen.has(s.name)).map(s => s.overlay ? { name: s.name, bone: s.bone, overlay: true } : parts.find(p => p.name === s.name)),
+        joints: { ...handTips(joints), hips: lerpPt(joints.hip_R, joints.hip_L, 0.5) },
+        hands,
+        parts: order.filter(n => n === 'face' || seen.has(n)).map(n => n === 'face' ? { name: 'face', bone: 'head', overlay: true } : parts.find(p => p.name === n)),
         face,
         anchors: {},
     };
     rig.anchors = restAnchors(rig, raw.anchors);
     rig.bones = restBones(rig);
+    rig.fit = raw.fit === false ? {} : fitToStandard(rig);
     return { rig, problems };
+}
+
+/** The hand ends, where rig.json does not give them: on past the wrist in the forearm's direction. */
+function handTips(joints) {
+    const out = { ...joints };
+    for (const s of ['R', 'L']) {
+        if (out[`hand_tip_${s}`]) continue;
+        const fore = sub(joints[`wrist_${s}`], joints[`elbow_${s}`]);
+        out[`hand_tip_${s}`] = [joints[`wrist_${s}`][0] + fore[0] * 0.42, joints[`wrist_${s}`][1] + fore[1] * 0.42];
+    }
+    return out;
 }
 
 /** Each bone at rest: its pivot point, which way it points and how long it is. */
@@ -149,6 +189,29 @@ export function restBones(rig) {
     return out;
 }
 
+/**
+ * The turns (degrees, per bone) that bring a rig's arms and legs to the standard pose, so a clip moves everyone the
+ * same way whatever pose their picture was drawn in. A rig drawn in the standard pose gets turns near 0.
+ */
+export function fitToStandard(rig) {
+    const std = STANDARD_POSES[rig.facing === 'front' ? 'front' : 'right'];
+    // A rig facing left is the standard pose mirrored.
+    const stdPt = (j) => rig.facing === 'left' ? [832 - std[j][0], std[j][1]] : std[j];
+    const worldTurn = {};
+    const out = {};
+    for (const b of BONES) {
+        let turn = 0;
+        if (FITTED_BONES.includes(b.name)) {
+            const want = sub(stdPt(b.tip), stdPt(b.pivot));
+            turn = wrapAngle(Math.atan2(want[1], want[0]) - rig.bones[b.name].angle);
+        }
+        worldTurn[b.name] = turn;
+        const local = turn - (b.parent ? worldTurn[b.parent] : 0);
+        if (Math.abs(local) > 1e-6) out[b.name] = local / DEG;
+    }
+    return out;
+}
+
 /** The named points at rest. A rig.json may give its own (from the prep step); the rest are worked out from joints. */
 export function restAnchors(rig, given = {}) {
     const j = rig.joints;
@@ -156,6 +219,8 @@ export function restAnchors(rig, given = {}) {
     const out = {
         head_top: [j.nose[0] + up[0] * 0.9, j.nose[1] + up[1] * 1.6],
         waist: lerpPt(j.hips, j.neck, 0.3),
+        palm_R: lerpPt(j.wrist_R, j.hand_tip_R, 0.5),
+        palm_L: lerpPt(j.wrist_L, j.hand_tip_L, 0.5),
     };
     for (const [name, a] of Object.entries(ANCHORS)) {
         if (a.joint) out[name] = j[a.joint];
@@ -182,7 +247,7 @@ export function poseBones(rig, ch = {}) {
     const mats = {};
     for (const b of BONES) {
         const rest = rig.bones[b.name];
-        const turn = (Number(ch[b.name]) || 0) * DEG;
+        const turn = ((Number(ch[b.name]) || 0) + (rig.fit?.[b.name] || 0)) * DEG;
         if (!b.parent) {
             const shift = translate((Number(ch.root_x) || 0) * h, -(Number(ch.root_y) || 0) * h);
             const lean = rotateAround((Number(ch.root_rot) || 0) * DEG, rest.pivot[0], rest.pivot[1]);
@@ -232,8 +297,9 @@ export function reach(rig, ch, hand, target, weight = 1) {
     const upperTurn = wrapAngle(upperWorld - rig.bones[arm.upper].angle - parentTurn);
     const lowerTurn = wrapAngle(tipDir - rig.bones[arm.lower].angle - parentTurn - upperTurn);
     const blend = (name, ik) => {
-        const fk = (Number(ch[name]) || 0) * DEG;
-        ch[name] = (fk + wrapAngle(ik - fk) * w) / DEG;
+        const off = (rig.fit?.[name] || 0) * DEG;
+        const fk = (Number(ch[name]) || 0) * DEG + off;
+        ch[name] = (fk + wrapAngle(ik - fk) * w - off) / DEG;
     };
     blend(arm.upper, upperTurn);
     blend(arm.lower, lowerTurn);
@@ -272,15 +338,27 @@ export function readClip(raw) {
             const values = {};
             let keyLayers = null;
             let order = null;
+            let keyHands = null;
             for (const [c, v] of Object.entries(k)) {
                 if (c === 't') continue;
                 if (c === 'layers') {
                     if (role === 'solo') { problems.push('A solo key cannot set layers.'); continue; }
                     keyLayers = {};
-                    for (const [part, where] of Object.entries(v || {})) {
+                    for (const [rawPart, where] of Object.entries(v || {})) {
+                        const part = partName(rawPart);
                         if (!PART_NAMES.includes(part)) { problems.push(`Unknown part "${part}" in a ${role} key's layers.`); continue; }
                         if (!LAYER_PLACES.includes(where)) { problems.push(`Layer "${where}" must be one of ${LAYER_PLACES.join(', ')}.`); continue; }
                         keyLayers[part] = where;
+                    }
+                    continue;
+                }
+                if (c === 'hands') {
+                    keyHands = {};
+                    for (const [hand, shape] of Object.entries(v || {})) {
+                        if (hand !== 'hand_R' && hand !== 'hand_L') { problems.push(`Unknown hand "${hand}" in a ${role} key's hands.`); continue; }
+                        const sh = String(shape).trim().toLowerCase();
+                        if (!HAND_SHAPE.test(sh)) { problems.push(`Hand shape "${shape}" needs a plain name.`); continue; }
+                        keyHands[hand] = sh;
                     }
                     continue;
                 }
@@ -293,7 +371,7 @@ export function readClip(raw) {
                 if (!CLIP_CHANNELS.has(c)) { problems.push(`Unknown channel "${c}" in ${role}.`); continue; }
                 if (Number.isFinite(Number(v))) values[c] = Number(v);
             }
-            clean.push({ t, values, ...(keyLayers ? { layers: keyLayers } : {}), ...(order ? { order } : {}) });
+            clean.push({ t, values, ...(keyLayers ? { layers: keyLayers } : {}), ...(order ? { order } : {}), ...(keyHands ? { hands: keyHands } : {}) });
         }
         clean.sort((a, b) => a.t - b.t);
         if (clean.length) roles[role] = clean;
@@ -312,7 +390,8 @@ export function readClip(raw) {
     }
     const layers = {};
     for (const role of ['lead', 'follow']) {
-        for (const [part, where] of Object.entries(raw.layers?.[role] || {})) {
+        for (const [rawPart, where] of Object.entries(raw.layers?.[role] || {})) {
+            const part = partName(rawPart);
             if (!PART_NAMES.includes(part)) { problems.push(`Unknown part "${part}" in layers.`); continue; }
             if (!LAYER_PLACES.includes(where)) { problems.push(`Layer "${where}" must be one of ${LAYER_PLACES.join(', ')}.`); continue; }
             (layers[role] ||= {})[part] = where;
@@ -334,6 +413,64 @@ export function readClip(raw) {
 }
 
 const ease = (u) => u * u * (3 - 2 * u);
+
+/**
+ * The bone turns that put a rig in the pose of some joints (from an OpenPose or DWPose file, or the openpose-editor):
+ * each bone points the way it points there. Joints that are missing leave their bones out. Root shift is left alone;
+ * the lean of the body goes into root_rot.
+ *
+ * @param {object} rig from readRig
+ * @param {Record<string, number[]>} joints in any picture's pixels (only directions are used)
+ * @returns {Record<string, number>} channels, degrees
+ */
+export function channelsFromJoints(rig, joints) {
+    const j = { ...joints };
+    if (j.hip_R && j.hip_L) j.hips = lerpPt(j.hip_R, j.hip_L, 0.5);
+    const world = {}; // radians each bone has to turn from its rest direction, in the picture
+    const out = {};
+    for (const b of BONES) {
+        const parentWorld = b.parent ? world[b.parent] ?? 0 : 0;
+        const a = j[b.pivot], t = j[b.tip];
+        const rest = rig.bones[b.name];
+        const v = a && t ? sub(t, a) : null;
+        if (!v || len(v) < 1e-6) {
+            world[b.name] = b.name === 'root' ? 0 : parentWorld + (rig.fit?.[b.name] || 0) * DEG;
+            continue;
+        }
+        const turn = wrapAngle(Math.atan2(v[1], v[0]) - rest.angle);
+        world[b.name] = turn;
+        // The whole body leans with the line from the hips to the neck (root_rot); the body bone then stays straight.
+        if (b.name === 'root') { out.root_rot = Math.round(turn / DEG * 10) / 10; continue; }
+        const local = wrapAngle(turn - parentWorld);
+        out[b.name] = Math.round((local / DEG - (rig.fit?.[b.name] || 0)) * 10) / 10;
+    }
+    return out;
+}
+
+/**
+ * Joints from a pose file, whichever editor wrote it: OpenPose / DWPose JSON ({ people: [{ pose_keypoints_2d }] },
+ * maybe a list of frames, maybe 0 to 1) or the sd-webui openpose-editor's { width, height, keypoints: [[x, y], ...] }.
+ * Missing points (confidence 0) are left out.
+ */
+export function readPoseFile(json) {
+    const frame = Array.isArray(json) ? json[0] : json;
+    const names = ['nose', 'neck', 'shoulder_R', 'elbow_R', 'wrist_R', 'shoulder_L', 'elbow_L', 'wrist_L', 'hip_R', 'knee_R', 'ankle_R', 'hip_L', 'knee_L', 'ankle_L'];
+    const out = {};
+    if (Array.isArray(frame?.keypoints)) {
+        names.forEach((n, i) => { const p = point(frame.keypoints[i]); if (p && (p[0] || p[1])) out[n] = p; });
+        return out;
+    }
+    const flat = frame?.people?.[0]?.pose_keypoints_2d;
+    if (!Array.isArray(flat)) return out;
+    const w = Number(frame.canvas_width) || 1, h = Number(frame.canvas_height) || 1;
+    const normalized = Math.max(...flat.filter((_, i) => i % 3 !== 2)) <= 1.5;
+    names.forEach((n, i) => {
+        const [x, y, c] = flat.slice(i * 3, i * 3 + 3).map(Number);
+        if (!(c > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+        out[n] = normalized ? [x * w, y * h] : [x, y];
+    });
+    return out;
+}
 
 /** One channel's value at time t from the keys that set it. */
 function channelAt(keys, channel, t, seconds, loop) {
@@ -369,7 +506,7 @@ function channelAt(keys, channel, t, seconds, loop) {
  */
 export function sampleClip(clip, role, elapsed) {
     const keys = clip?.roles?.[role];
-    if (!keys) return { channels: {}, done: true };
+    if (!keys) return { channels: {}, hands: {}, done: true };
     const total = clip.loop ? clip.seconds * clip.repeat : clip.seconds;
     const t = clip.loop ? ((elapsed % clip.seconds) + clip.seconds) % clip.seconds : Math.min(elapsed, clip.seconds);
     const channels = {};
@@ -381,15 +518,18 @@ export function sampleClip(clip, role, elapsed) {
     // the time before the first such key carries the last key's setting from the lap before.
     const layers = { ...(clip.layers?.[role] || {}) };
     let order = null;
-    const steps = keys.filter(k => k.layers || k.order);
+    const hands = {};
+    const steps = keys.filter(k => k.layers || k.order || k.hands);
     const upTo = steps.filter(k => k.t <= t);
     const from = clip.loop && steps.length && !steps.some(k => k.t === 0 && k.t <= t) ? [steps[steps.length - 1], ...upTo] : upTo;
     for (const k of from) {
         if (k.layers) Object.assign(layers, k.layers);
         if (k.order) order = k.order;
+        if (k.hands) Object.assign(hands, k.hands);
     }
     for (const [part, where] of Object.entries(layers)) if (where === 'normal') delete layers[part];
-    return { channels, layers, order, done: elapsed >= total };
+    for (const [hand, shape] of Object.entries(hands)) if (shape === 'normal') delete hands[hand];
+    return { channels, layers, order, hands, done: elapsed >= total };
 }
 
 /** A clip that answers to a name: its own name or one of its aliases ("hug" finds side_hug). */

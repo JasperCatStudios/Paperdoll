@@ -44,4 +44,5 @@ fails the checklist, try another seed before moving on.
 ## Characters with tails, wings or long side ponytails
 
 Keep them, but check the parts after step 3: See-through has layers for tails and wings, and puts side ponytails in
-the back hair. A big prop (a sword on the back) is best left out of the master; a held prop is not supported yet.
+the back hair. Long hair that falls over the shoulders moves best on its own layer: see
+[qwen-image-2.1-hair.md](qwen-image-2.1-hair.md) for a bald master with separate hair. A big prop (a sword on the back) is best left out of the master; a held prop is not supported yet.

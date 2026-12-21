@@ -10,7 +10,7 @@
 
 import { Stage } from './src/stage.js';
 import { loadClips, forgetRigs, rigFor, loadPicture } from './src/loader.js';
-import { findClip } from './src/rig-core.js';
+import { findClip, readClip } from './src/rig-core.js';
 import { soloActions } from './src/tags.js';
 import { Puppet, poseScene, drawScene, faceOverlay } from './src/scene.js';
 
@@ -26,9 +26,11 @@ const DEFAULTS = Object.freeze({
     soloTags: true,
     rigFolder: 'rig',
     debug: false,
+    userClips: {}, // clip name -> clip file, made in the animator
 });
 
 const ctx = () => SillyTavern.getContext();
+let builtIn = [];
 let clips = [];
 let clipProblems = [];
 let stage = null;
@@ -41,7 +43,79 @@ function settings() {
     const s = all[KEY];
     s.idle = Math.max(0, Math.min(2, Number(s.idle) || 0));
     s.rigFolder = String(s.rigFolder || 'rig').replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 40) || 'rig';
+    if (!s.userClips || typeof s.userClips !== 'object' || Array.isArray(s.userClips)) s.userClips = {};
     return s;
+}
+
+/* ---- your own clips (from the animator) ------------------------------------------------------------------------------ */
+
+/** Built-in clips plus your own; one of yours with the same name or tag replaces the built-in one. */
+function rebuildClips() {
+    const mine = [];
+    for (const [name, raw] of Object.entries(settings().userClips)) {
+        const { clip } = readClip(raw);
+        if (clip) mine.push(clip); else console.warn(LOG, `Your clip ${name} could not be read.`);
+    }
+    const taken = new Set(mine.flatMap(c => c.aliases));
+    clips = [...mine, ...builtIn.filter(c => !c.aliases.some(a => taken.has(a)))];
+    renderMyClips();
+}
+
+/** Keeps a clip from the animator. Returns the problem that stopped it, or ''. */
+function keepClip(raw) {
+    const { clip, problems } = readClip(raw);
+    if (!clip) return problems[0] || 'not a clip';
+    settings().userClips[clip.name] = raw;
+    save();
+    rebuildClips();
+    stage?.scheduleSync(0);
+    return '';
+}
+
+function renderMyClips() {
+    const host = document.querySelector('#paperdoll_settings #paperdoll_myclips');
+    if (!host) return;
+    host.innerHTML = '';
+    const names = Object.keys(settings().userClips).sort();
+    if (!names.length) { host.textContent = 'None yet. Make one in the animator.'; return; }
+    for (const name of names) {
+        const row = document.createElement('div');
+        row.className = 'paperdoll-myclip';
+        const label = document.createElement('span');
+        const c = readClip(settings().userClips[name]).clip;
+        label.textContent = c ? `${c.title} [${c.aliases.slice(0, 3).join(', ')}]${c.roles.lead ? ' (two people)' : ''}` : `${name} (unreadable)`;
+        const del = document.createElement('button');
+        del.className = 'menu_button';
+        del.type = 'button';
+        del.textContent = 'Remove';
+        del.addEventListener('click', () => {
+            if (!confirm(`Remove your clip "${name}" from Paperdoll?`)) return;
+            delete settings().userClips[name];
+            save();
+            rebuildClips();
+        });
+        row.append(label, del);
+        host.append(row);
+    }
+    const n = document.querySelector('#paperdoll_settings #paperdoll_clips');
+    if (n) n.textContent = clipSummary();
+}
+
+function clipSummary() {
+    return clips.map(c => `${c.title} (${[c.roles.solo ? 'solo' : '', c.roles.lead ? 'pair' : ''].filter(Boolean).join(' and ')}: ${c.aliases.slice(0, 4).join(', ')})`).join(' · ') || 'none loaded';
+}
+
+/** The animator, opened from these settings in another tab, sends finished clips here. */
+function listenToAnimator() {
+    if (!('BroadcastChannel' in window)) return;
+    const bc = new BroadcastChannel('paperdoll');
+    bc.onmessage = (ev) => {
+        if (ev.data?.type !== 'clip' || !ev.data.clip) return;
+        const problem = keepClip(ev.data.clip);
+        const name = String(ev.data.clip.clip ?? '');
+        bc.postMessage({ type: 'clip-saved', name, ok: !problem, problem });
+        if (!problem) toastr.success(`Added the clip "${name}" from the animator.`, 'Paperdoll');
+    };
 }
 
 function save() {
@@ -178,7 +252,20 @@ async function addSettings() {
     $('#paperdoll_reload').addEventListener('click', () => { forgetRigs(); stage?.stop(); stage?.start(); setTimeout(showStatus, 400); });
     $('#paperdoll_demo').addEventListener('click', () => toggleDemo());
     $('#paperdoll_status_btn').addEventListener('click', showStatus);
-    $('#paperdoll_clips').textContent = clips.map(c => `${c.title} (${[c.roles.solo ? 'solo' : '', c.roles.lead ? 'pair' : ''].filter(Boolean).join(' and ')}: ${c.aliases.slice(0, 4).join(', ')})`).join(' · ') || 'none loaded';
+    $('#paperdoll_clips').textContent = clipSummary();
+    $('#paperdoll_animator').addEventListener('click', () => window.open(`${BASE}animator.html`, '_blank', 'noopener'));
+    const file = $('#paperdoll_import');
+    file.addEventListener('change', async () => {
+        const f = file.files?.[0];
+        file.value = '';
+        if (!f) return;
+        let raw;
+        try { raw = JSON.parse(await f.text()); } catch { toastr.error(`${f.name} is not a clip file.`, 'Paperdoll'); return; }
+        const problem = keepClip(raw);
+        if (problem) toastr.error(`${f.name}: ${problem}`, 'Paperdoll');
+        else toastr.success(`Added the clip from ${f.name}.`, 'Paperdoll');
+    });
+    renderMyClips();
 }
 
 function statusText() {
@@ -232,11 +319,13 @@ function addCommands() {
 
 (async function init() {
     const loaded = await loadClips(BASE);
-    clips = loaded.clips;
+    builtIn = loaded.clips;
     clipProblems = loaded.problems;
+    rebuildClips();
     if (clipProblems.length) console.warn(LOG, clipProblems.join('\n'));
     try { await addSettings(); } catch (err) { console.error(LOG, 'settings failed', err); }
     addCommands();
+    listenToAnimator();
     stage = new Stage({ settings, clips: () => clips, log });
     stage.start();
     const { eventSource, eventTypes } = ctx();

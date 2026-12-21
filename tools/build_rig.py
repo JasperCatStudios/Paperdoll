@@ -53,11 +53,12 @@ LEGS = {'legwear', 'footwear'}
 TAIL = {'tail'}
 WINGS = {'wings'}
 
-DRAW_ORDER = ['wings', 'hair_back', 'tail', 'arm_far_upper', 'arm_far_lower', 'leg_far', 'leg_near', 'torso',
-              'head', 'hair_front', 'arm_near_upper', 'arm_near_lower']
-BONE_OF = {'wings': 'torso', 'hair_back': 'head', 'tail': 'root', 'arm_far_upper': 'upper_arm_L',
-           'arm_far_lower': 'forearm_L', 'leg_far': 'thigh_L', 'leg_near': 'thigh_R', 'torso': 'torso',
-           'head': 'head', 'hair_front': 'head', 'arm_near_upper': 'upper_arm_R', 'arm_near_lower': 'forearm_R'}
+DRAW_ORDER = ['wings', 'hair_back', 'tail', 'arm_L_upper', 'arm_L_lower', 'hand_L', 'leg_L', 'leg_R', 'torso',
+              'head', 'hair_front', 'arm_R_upper', 'arm_R_lower', 'hand_R']
+BONE_OF = {'wings': 'torso', 'hair_back': 'head', 'tail': 'root', 'arm_L_upper': 'upper_arm_L',
+           'arm_L_lower': 'forearm_L', 'leg_L': 'thigh_L', 'leg_R': 'thigh_R', 'torso': 'torso',
+           'head': 'head', 'hair_front': 'head', 'arm_R_upper': 'upper_arm_R', 'arm_R_lower': 'forearm_R',
+           'hand_R': 'hand_R', 'hand_L': 'hand_L'}
 
 
 def fail(msg):
@@ -235,7 +236,7 @@ def arm_masks(j, side, alpha_any, hand_alpha, other_wrist):
     h, wdt = alpha_any.shape
     py, px = np.mgrid[0:h, 0:wdt].astype(np.float32)
     start = lerp(s, e, 0.16)  # leave the shoulder joint with the torso
-    hand_end = lerp(e, w, 1.0 + 0.55 * min(1.0, upper_len / max(lower_len, 1)))
+    hand_end = lerp(e, w, 1.0 + 0.9 * min(1.0, upper_len / max(lower_len, 1)))
     d_up, _ = seg_dist(px, py, start, e)
     d_low, _ = seg_dist(px, py, e, hand_end)
     inside = (np.minimum(d_up, d_low) <= r) & alpha_any
@@ -294,18 +295,18 @@ def parts_from_layers(layers, j, shape):
     hand_alpha = stack(pick(HANDS), shape)[..., 3] > 8 if names & HANDS else None
     parts = {}
     taken = np.zeros(alpha_any.shape, bool)
-    for side, near_far in (('R', 'near'), ('L', 'far')):
+    for side in ('R', 'L'):
         other = j['wrist_L' if side == 'R' else 'wrist_R']
         up, low, inside = arm_masks(j, side, alpha_any & ~taken, hand_alpha, other)
-        parts[f'arm_{near_far}_upper'] = masked(torso_all, up)
-        parts[f'arm_{near_far}_lower'] = masked(torso_all, low)
+        parts[f'arm_{side}_upper'] = masked(torso_all, up)
+        parts[f'arm_{side}_lower'] = masked(torso_all, low)
         taken |= inside
     parts['torso'] = masked(torso_all, ~taken | shoulder_caps(j, alpha_any.shape))
     legs = stack(pick(LEGS), shape)
     if legs[..., 3].any():
         near, far = leg_masks(j, legs[..., 3] > 8)
-        parts['leg_near'] = masked(legs, near)
-        parts['leg_far'] = masked(legs, far)
+        parts['leg_R'] = masked(legs, near)
+        parts['leg_L'] = masked(legs, far)
     parts['head'] = head
     if hair_back:
         parts['hair_back'] = stack(hair_back, shape)
@@ -330,39 +331,161 @@ def shoulder_caps(j, shape):
     return caps
 
 
+def tidy_labels(labels):
+    """Small islands of a part go to the part they touch most (a fingertip the arm missed joins the hand)."""
+    try:
+        from scipy import ndimage  # fast when ComfyUI's Python has it
+    except ImportError:
+        ndimage = None
+    h, w = labels.shape
+    out = labels.copy()
+    for lab in [int(v) for v in np.unique(labels) if v]:
+        mask = labels == lab
+        if ndimage is not None:
+            comp, n = ndimage.label(mask)
+        else:
+            comp, n = _label(mask)
+        if n <= 1:
+            continue
+        sizes = np.bincount(comp.ravel())
+        sizes[0] = 0
+        keep = int(sizes.argmax())
+        for c in range(1, n + 1):
+            if c == keep:
+                continue
+            piece = comp == c
+            ring = np.zeros_like(piece)
+            ring[1:, :] |= piece[:-1, :]; ring[:-1, :] |= piece[1:, :]; ring[:, 1:] |= piece[:, :-1]; ring[:, :-1] |= piece[:, 1:]
+            ring &= ~piece
+            touching = labels[ring]
+            touching = touching[(touching != 0) & (touching != lab)]
+            if touching.size:
+                out[piece] = np.bincount(touching).argmax()
+    return out
+
+
+def _label(mask):
+    """4-connected components without SciPy."""
+    from collections import deque
+    h, w = mask.shape
+    comp = np.zeros((h, w), np.int32)
+    n = 0
+    ys, xs = np.nonzero(mask)
+    for y0, x0 in zip(ys.tolist(), xs.tolist()):
+        if comp[y0, x0]:
+            continue
+        n += 1
+        comp[y0, x0] = n
+        q = deque([(y0, x0)])
+        while q:
+            y, x = q.popleft()
+            for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= yy < h and 0 <= xx < w and mask[yy, xx] and not comp[yy, xx]:
+                    comp[yy, xx] = n
+                    q.append((yy, xx))
+    return comp, n
+
+
+LABELS = ['', 'torso', 'head', 'arm_R_upper', 'arm_R_lower', 'arm_L_upper', 'arm_L_lower', 'leg_R', 'leg_L']
+
+
 def parts_from_cutout(img, j):
-    """Quick mode: every part cut from the one transparent picture."""
+    """Quick mode: every part cut from the one transparent picture (the same cut as the animator's Rig a picture).
+
+    Head: everything above the neck line between the shoulders. Arms: a capsule along each arm and on past the hand.
+    Legs: everything below the hip line, by nearest leg. Body: the rest. Small islands join the part they touch, the
+    head keeps a thin band under the neck and the body a band under the hips, so turns show no gaps.
+    """
     alpha = img[..., 3] > 8
     h, w = alpha.shape
     py, px = np.mgrid[0:h, 0:w].astype(np.float32)
+    L = {n: i for i, n in enumerate(LABELS)}
+    labels = np.zeros((h, w), np.uint8)
     neck, nose = j['neck'], j['nose']
-    head_r = 1.45 * dist(neck, nose)
-    above_neck = py < neck[1] - 0.12 * dist(neck, nose)
-    head = alpha & above_neck & (np.hypot(px - nose[0], py - nose[1]) <= head_r * 1.6)
+    nn = dist(neck, nose)
+    neck_line = neck[1] - 0.12 * nn
+    sx0, sx1 = sorted([j['shoulder_R'][0], j['shoulder_L'][0]])
+    margin = 0.2 * (sx1 - sx0)
     hips_y = (j['hip_R'][1] + j['hip_L'][1]) / 2
-    rest = alpha & ~head
-    parts = {'head': masked(img, head)}
-    taken = np.zeros(alpha.shape, bool)
-    for side, near_far in (('R', 'near'), ('L', 'far')):
-        other = j['wrist_L' if side == 'R' else 'wrist_R']
-        up, low, inside = arm_masks(j, side, rest & ~taken & (py < hips_y + 0.6 * dist(j['elbow_' + side], j['wrist_' + side])), None, other)
-        parts[f'arm_{near_far}_upper'] = masked(img, up)
-        parts[f'arm_{near_far}_lower'] = masked(img, low)
-        taken |= inside
-    legs_zone = rest & ~taken & (py > hips_y + 0.25 * dist(j['hip_R'], j['knee_R']))
-    near, far = leg_masks(j, legs_zone)
-    parts['leg_near'] = masked(img, near)
-    parts['leg_far'] = masked(img, far)
-    parts['torso'] = masked(img, (rest & ~taken & ~legs_zone) | (shoulder_caps(j, alpha.shape) & rest))
-    face = masked(img, head & (np.hypot(px - nose[0], py - nose[1]) <= 0.9 * dist(neck, nose)))
+    head = alpha & (py < neck_line) & (px >= sx0 - margin) & (px <= sx1 + margin)
+    labels[head] = L['head']
+    for side in ('R', 'L'):
+        free = alpha & (labels == 0)
+        s, e, wr = j['shoulder_' + side], j['elbow_' + side], j['wrist_' + side]
+        r = arm_radius(free, s, e, wr, dist(s, e))
+        start = lerp(s, e, 0.16)
+        hand_end = lerp(e, wr, 1.0 + 0.9 * min(1.0, dist(s, e) / max(dist(e, wr), 1)))
+        d_up, _ = seg_dist(px, py, start, e)
+        d_low, _ = seg_dist(px, py, e, hand_end)
+        inside = free & (np.minimum(d_up, d_low) <= r)
+        labels[inside & (d_low < d_up)] = L[f'arm_{side}_lower']
+        labels[inside & ~(d_low < d_up)] = L[f'arm_{side}_upper']
+    rest = alpha & (labels == 0)
+    below = rest & (py > hips_y)
+    near, far = leg_masks(j, below)
+    labels[near] = L['leg_R']
+    labels[far] = L['leg_L']
+    labels[alpha & (labels == 0)] = L['torso']
+    labels = tidy_labels(labels)
+    thigh = dist(j['hip_R'], j['knee_R'])
+    neck_band = (py >= neck_line) & (py <= neck[1] + 0.12 * nn) & (px > sx0) & (px < sx1) & (labels == L['torso'])
+    hip_band = (py >= hips_y) & (py <= hips_y + 0.12 * thigh) & ((labels == L['leg_R']) | (labels == L['leg_L']))
+    parts = {}
+    for name in LABELS[1:]:
+        m = labels == L[name]
+        if name == 'head':
+            m = m | neck_band
+        if name == 'torso':
+            m = m | hip_band
+        parts[name] = masked(img, m)
+    face = masked(img, (labels == L['head']) & (np.hypot(px - nose[0], py - nose[1]) <= 0.9 * nn))
     return parts, face
+
+
+def split_hands(parts, j):
+    """Each hand becomes a part of its own, turning at the wrist: the lower arm's pixels past the wrist. The hand also
+    keeps the end of the forearm, so a turned wrist shows no gap. Returns the hand ends (joints hand_tip_R/L)."""
+    tips = {}
+    for side in ('R', 'L'):
+        low = parts.get(f'arm_{side}_lower')
+        if low is None:
+            continue
+        e, wr = j['elbow_' + side], j['wrist_' + side]
+        h, w = low.shape[:2]
+        py, px = np.mgrid[0:h, 0:w].astype(np.float32)
+        vx, vy = wr[0] - e[0], wr[1] - e[1]
+        t = ((px - e[0]) * vx + (py - e[1]) * vy) / ((vx * vx + vy * vy) or 1.0)
+        a = low[..., 3] > 8
+        hand = a & (t >= 1.0)
+        if hand.sum() < 20:
+            continue
+        parts[f'hand_{side}'] = masked(low, hand | (a & (t >= 0.88)))
+        parts[f'arm_{side}_lower'] = masked(low, a & ~hand)
+        far = float(t[hand].max()) - 1.0
+        if far > 0.05:
+            tips[f'hand_tip_{side}'] = (wr[0] + vx * far, wr[1] + vy * far)
+    return tips
+
+
+def guess_facing(j):
+    span = abs(j['shoulder_L'][0] - j['shoulder_R'][0]) or 1
+    off = (j['nose'][0] - j['neck'][0]) / span
+    tilt = (j['neck'][0] - (j['shoulder_L'][0] + j['shoulder_R'][0]) / 2) / span
+    if abs(off) < 0.12 and abs(tilt) < 0.12:
+        return 'front'
+    return 'left' if off < 0 else 'right'
 
 
 def write_rig(parts, face_skin, j, size, out, name, facing, source):
     os.makedirs(out, exist_ok=True)
     entries = []
     preview = np.zeros((size[1], size[0], 4), np.uint8)
-    for part in DRAW_ORDER:
+    order = DRAW_ORDER
+    if facing == 'front':
+        order = [p for p in DRAW_ORDER if p not in ('arm_L_upper', 'arm_L_lower', 'hand_L')]
+        i = order.index('arm_R_upper')
+        order[i:i] = ['arm_L_upper', 'arm_L_lower', 'hand_L']
+    for part in order:
         arr = parts.get(part)
         if arr is None:
             continue
@@ -405,7 +528,7 @@ def write_rig(parts, face_skin, j, size, out, name, facing, source):
         'size': list(size),
         'facing': facing,
         'source': source,
-        'joints': {k: [round(v[0], 1), round(v[1], 1)] for k, v in j.items() if k in NEEDED},
+        'joints': {k: [round(v[0], 1), round(v[1], 1)] for k, v in j.items() if k in NEEDED or k.startswith('hand_tip_')},
         'anchors': anchors,
         'parts': entries,
     }
@@ -439,8 +562,11 @@ def main(argv=None):
     ap.add_argument('--cutout', help='the master with its background removed, a transparent PNG (quick mode)')
     ap.add_argument('--out', required=True, help='rig folder to write, e.g. Elowen/rig')
     ap.add_argument('--name', default='', help="the character's name, for the status line")
-    ap.add_argument('--facing', default='right', choices=['right', 'left'], help='which way the master faces (the standard pose faces right)')
+    ap.add_argument('--facing', default='auto', choices=['auto', 'right', 'left', 'front'], help='which way the master faces; auto works it out from the joints')
+    ap.add_argument('--hair-front', help='optional: a transparent picture of the hair that falls in front, same size as the master')
+    ap.add_argument('--hair-back', help='optional: a transparent picture of the hair behind the head and body, same size as the master')
     ap.add_argument('--size', help='master size WxH when --master is not given, e.g. 832x1216')
+    ap.add_argument('--no-hands', action='store_true', help='keep each hand on its forearm (no wrist turn, no hand shapes)')
     args = ap.parse_args(argv)
 
     if bool(args.layers) == bool(args.cutout):
@@ -467,9 +593,19 @@ def main(argv=None):
         parts, face = parts_from_layers(layers, j, (size[1], size[0], 4))
         source = 'see-through'
 
+    for part, path in (('hair_front', args.hair_front), ('hair_back', args.hair_back)):
+        if not path:
+            continue
+        hair = load_rgba(path)
+        if (hair.shape[1], hair.shape[0]) != tuple(size):
+            fail(f"{path} is {hair.shape[1]} x {hair.shape[0]}; the hair picture must be the size of the master ({size[0]} x {size[1]}).")
+        parts[part] = hair
+    if not args.no_hands:
+        j.update(split_hands(parts, j))
     j['hips'] = lerp(j['hip_R'], j['hip_L'], 0.5)
-    rig = write_rig(parts, face, j, size, args.out, args.name, args.facing, source)
-    print(f"Wrote {len(rig['parts'])} parts to {args.out}: " + ', '.join(p['name'] for p in rig['parts']))
+    facing = guess_facing(j) if args.facing == 'auto' else args.facing
+    rig = write_rig(parts, face, j, size, args.out, args.name, facing, source)
+    print(f"Wrote {len(rig['parts'])} parts to {args.out} (facing {facing}): " + ', '.join(p['name'] for p in rig['parts']))
     print('Face overlay: ' + ('yes' if rig.get('face') else 'no (no face layer found)'))
     for n in check_pose(j):
         print('check: ' + n)
