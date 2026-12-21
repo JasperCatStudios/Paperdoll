@@ -92,6 +92,19 @@ export function setLayer(raw, role, t, part, where) {
     return out;
 }
 
+/** A hand's shape from time t on (a name from the rig's hand shapes, 'normal' for the master's own hand, '' to clear). */
+export function setHand(raw, role, t, hand, shape) {
+    const out = structuredClone(raw);
+    out[role] ||= [];
+    let i = keyIndexAt(out, role, t);
+    if (i < 0) { out[role].push({ t: round(t, 2) }); sortKeys(out[role]); i = keyIndexAt(out, role, t); }
+    const key = out[role][i];
+    key.hands ||= {};
+    if (shape) key.hands[hand] = shape; else delete key.hands[hand];
+    if (!Object.keys(key.hands).length) delete key.hands;
+    return out;
+}
+
 export function setOrder(raw, role, t, order) {
     const out = structuredClone(raw);
     out[role] ||= [];

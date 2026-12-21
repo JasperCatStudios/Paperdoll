@@ -63,6 +63,14 @@
     "ankle_L": [
       488.0,
       1100.0
+    ],
+    "hand_tip_R": [
+      187.3,
+      674.8
+    ],
+    "hand_tip_L": [
+      575.9,
+      670.5
     ]
   },
   "anchors": {
@@ -98,6 +106,15 @@
         426
       ],
       "bone": "forearm_L"
+    },
+    {
+      "name": "hand_L",
+      "file": "hand_L.png",
+      "offset": [
+        535,
+        585
+      ],
+      "bone": "hand_L"
     },
     {
       "name": "leg_L",
@@ -157,10 +174,19 @@
       "name": "arm_R_lower",
       "file": "arm_R_lower.png",
       "offset": [
-        172,
+        190,
         430
       ],
       "bone": "forearm_R"
+    },
+    {
+      "name": "hand_R",
+      "file": "hand_R.png",
+      "offset": [
+        172,
+        588
+      ],
+      "bone": "hand_R"
     }
   ],
   "face": {

@@ -31,6 +31,7 @@ export class Puppet {
         this.ending = null; // { at, channels } while fading out
         this.layers = null; // part -> behind_partner / over_partner, from the clip at this moment
         this.order = null; // 'front' or 'back' when the clip puts this person in front of or behind the partner
+        this.hands = null; // hand part -> shape name (a fist...), from the clip at this moment
         this.onDone = null;
         this.fade = FADE; // seconds to blend a clip in and out (the animator sets 0 to see keys exactly)
         this.autoStop = true; // stop a solo clip when it ends (the animator holds it)
@@ -60,7 +61,7 @@ export class Puppet {
     /** The channels at `now` (seconds): idle, with the clip faded in or out on top. */
     channels(now, { idle = 1 } = {}) {
         const base = idleChannels(now, idle, this.seed);
-        if (!this.clip || this.ending) { this.layers = null; this.order = null; }
+        if (!this.clip || this.ending) { this.layers = null; this.order = null; this.hands = null; }
         if (!this.clip) return base;
         const under = this.clip.idle === false ? {} : base;
         if (this.ending) {
@@ -74,9 +75,10 @@ export class Puppet {
             return mixChannels(addChannels(under, this.ending.channels), base, u);
         }
         const elapsed = now - this.started;
-        const { channels, done, layers, order } = sampleClip(this.clip, this.role, elapsed);
+        const { channels, done, layers, order, hands } = sampleClip(this.clip, this.role, elapsed);
         this.layers = layers;
         this.order = order;
+        this.hands = hands;
         if (done && this.role === 'solo' && this.autoStop) this.stop(now);
         const u = this.fade > 0 ? Math.min(1, elapsed / this.fade) : 1;
         return mixChannels(base, addChannels(under, channels), u);
@@ -142,6 +144,11 @@ function drawPart(ctx, puppet, posed, partName) {
         }
         return;
     }
+    // A hand shape the clip asks for, when the rig has that picture; otherwise the hand as drawn in the master.
+    const shape = puppet.hands?.[part.name];
+    const alt = shape && puppet.rig.hands?.[shape]?.[part.name];
+    const altImg = alt && puppet.images[`${part.name}:${shape}`];
+    if (altImg) { ctx.drawImage(altImg, alt.offset[0], alt.offset[1]); return; }
     const img = puppet.images[part.name];
     if (img) ctx.drawImage(img, part.offset[0], part.offset[1]);
 }

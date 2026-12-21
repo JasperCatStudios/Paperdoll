@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Writes Paperdoll's three ComfyUI workflows (workflow/*.json) from the node lists below.
+Writes Paperdoll's ComfyUI workflows (workflow/*.json) from the node lists below.
 
 Every node type, input name and widget order here was checked against the source of the node pack that provides it
 (December 2026): ComfyUI core, comfyui_controlnet_aux, ComfyUI-Easy-Use, ComfyUI-Inpaint-CropAndStitch, ComfyUI-RMBG
@@ -241,6 +241,103 @@ def expression_workflow():
     g.save('paperdoll-2-expressions-qwen-image-2.1.json')
 
 
+# ---- 4: hand shapes, Qwen Image 2.1 editing only one hand -----------------------------------------------------------
+
+def hand_workflow(guided=False):
+    qwen = read_prompt('qwen-image-2.1-hands.md')
+    lines = block(qwen, '## Hand shapes')
+    pattern = block(qwen, '## Prompt pattern (from words)')
+    guide_prompt = block(qwen, '## Prompt (from a hand guide)').strip()
+    negative = block(qwen, '## Negative prompt')
+    replace = pattern.replace('<label>', '\\1').replace('<hand>', '\\2')
+    title = 'Paperdoll 4b: one hand shape from a hand guide (Qwen Image 2.1)' if guided else 'Paperdoll 4: hand shapes (Qwen Image 2.1, one hand only)'
+    g = Graph(title)
+    g.note((-480, 0), (440, 820), (
+        f"## {title}\n\n"
+        "Makes the master again with only one hand changed. The animator turns each picture into a hand shape a clip can "
+        "switch to (Rig a picture > Hand shape).\n\n"
+        "1. **Load master**: right-click > *Open in MaskEditor* and paint over the whole hand **and the space the new hand "
+        "needs**. Stop at the wrist. One hand per run.\n"
+        + ("2. **Hand guide**: pick a depth map from Paperdoll's `workflow/hands/` (copy the folder into ComfyUI/input). "
+           "Lighter is nearer. Use the `-mirrored` copy for the other hand.\n"
+           "3. **Shape name**: the name the shape gets (`fist`, `point`...). It goes in the file name.\n"
+           if guided else
+           "2. **Hand shapes**: one line per shape, `name: what the hand does`. Delete lines you don't want.\n"
+           "3. **File names**: change `Elowen` in the replace box of **File name** to the character's name.\n")
+        + "4. Run. Files are saved as `hand-<name>_00001_.png`.\n\n"
+        "Check: lay a result over the master at half opacity; only the hand should differ, with five fingers on the same wrist.\n\n"
+        "Models as in workflow 2 (Comfy-Org/Qwen-Image-2.1). Qwen Image 2.1 is under the Qwen Research License."
+        + ("\n\nHand guides: sd-webui-depth-lib by Jexom, MIT licence." if guided else "")))
+
+    load = g.node('LoadImage', (0, 0), (380, 520), ['Elowen-master.png', 'image'],
+                  outputs=[('IMAGE', 'IMAGE'), ('MASK', 'MASK')], title='Load master (paint the hand in MaskEditor)')
+    crop = g.node('InpaintCropImproved', (0, 560), (380, 620),
+                  ['bilinear', 'bicubic', False, 'ensure minimum resolution', 1024, 1024, 16384, 16384,
+                   True, 8, False, 24, 0.1, False, 1.0, 1.0, 1.0, 1.0, 2.2, True, 1024, 1024, '32', 'cpu (compatible)'],
+                  inputs=[I('image', 'IMAGE'), I('mask', 'MASK', optional=True), I('optional_context_mask', 'MASK', optional=True)],
+                  outputs=[('stitcher', 'STITCHER'), ('cropped_image', 'IMAGE'), ('cropped_mask', 'MASK')],
+                  title='Crop around the hand (1024 x 1024)')
+    g.link(load, 0, crop, 'image'); g.link(load, 1, crop, 'mask')
+    if guided:
+        guide = g.node('LoadImage', (420, 0), (460, 460), ['fist_front.png', 'image'],
+                       outputs=[('IMAGE', 'IMAGE'), ('MASK', 'MASK')], title='Hand guide (from workflow/hands)')
+        fname = g.node('PrimitiveStringMultiline', (920, 300), (420, 120), ['Paperdoll/Elowen/hand-fist_'],
+                       outputs=[('STRING', 'STRING')], title='File name (change Elowen and fist)')
+    else:
+        shapes = g.node('easy promptLine', (420, 0), (460, 520), [lines, 0, 1000, True],
+                        outputs=[('STRING', 'STRING'), ('COMBO', 'COMBO')], title='Hand shapes (one per line, name: hand)',
+                        color=('#232', '#353'))
+        prm = g.node('RegexReplace', (920, 0), (420, 260),
+                     ['', r'^\s*([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$', replace, True, False, False, 0],
+                     inputs=[W('string', 'STRING')], outputs=[('STRING', 'STRING')], title='Prompt (from the line)')
+        g.link(shapes, 0, prm, 'string')
+        fname = g.node('RegexReplace', (920, 300), (420, 200),
+                       ['', r'^\s*([A-Za-z0-9_]+)\s*:.*$', r'Paperdoll/Elowen/hand-\1_', True, False, False, 0],
+                       inputs=[W('string', 'STRING')], outputs=[('STRING', 'STRING')], title='File name (change Elowen)')
+        g.link(shapes, 0, fname, 'string')
+    unet = g.node('UNETLoader', (420, 580), (420, 90), ['qwen_image_2.1_int8_convrot.safetensors', 'default'],
+                  outputs=[('MODEL', 'MODEL')], title='Qwen Image 2.1 model')
+    cache = g.node('QwenImage21Cache', (420, 710), (420, 90), ['auto', 'default'], inputs=[I('model', 'MODEL')],
+                   outputs=[('MODEL', 'MODEL')])
+    g.link(unet, 0, cache, 'model')
+    clip = g.node('CLIPLoader', (420, 840), (420, 110), ['qwen3vl_8b_int8_convrot.safetensors', 'qwen_image', 'default'],
+                  outputs=[('CLIP', 'CLIP')], title='Qwen3-VL 8B text encoder')
+    vae = g.node('VAELoader', (420, 990), (420, 60), ['qwen_image_2.1_vae_bf16.safetensors'], outputs=[('VAE', 'VAE')])
+    enc_inputs = [I('clip', 'CLIP'), {'name': 'images.image_1', 'localized_name': 'image_1', 'type': 'IMAGE', 'shape': 7},
+                  I('vae', 'VAE', optional=True)]
+    if not guided:
+        enc_inputs.append(W('prompt', 'STRING'))
+    enc_inputs.append({'name': 'images.image_2', 'localized_name': 'image_2', 'type': 'IMAGE', 'shape': 7})
+    if guided:
+        enc_inputs.append({'name': 'images.image_3', 'localized_name': 'image_3', 'type': 'IMAGE', 'shape': 7})
+    enc = g.node('TextEncodeQwenImage21', (1380, 0), (440, 420), [guide_prompt if guided else '', negative, 1024],
+                 inputs=enc_inputs,
+                 outputs=[('positive', 'CONDITIONING'), ('negative', 'CONDITIONING'), ('latent', 'LATENT')],
+                 title='Text Encode Qwen Image 2.1')
+    g.link(clip, 0, enc, 'clip'); g.link(crop, 1, enc, 'images.image_1'); g.link(vae, 0, enc, 'vae')
+    if guided:
+        g.link(guide, 0, enc, 'images.image_2')
+    else:
+        g.link(prm, 0, enc, 'prompt')
+    ks = g.node('KSampler', (1380, 460), (440, 270), [20261221, 'fixed', 25, 1.0, 'euler', 'simple', 1.0],
+                inputs=[I('model', 'MODEL'), I('positive', 'CONDITIONING'), I('negative', 'CONDITIONING'), I('latent_image', 'LATENT')],
+                outputs=[('LATENT', 'LATENT')], title='KSampler (cfg 1, as Qwen Image 2.1 expects)')
+    g.link(cache, 0, ks, 'model'); g.link(enc, 0, ks, 'positive'); g.link(enc, 1, ks, 'negative'); g.link(enc, 2, ks, 'latent_image')
+    dec = g.node('VAEDecode', (1380, 770), (220, 50), None, inputs=[I('samples', 'LATENT'), I('vae', 'VAE')], outputs=[('IMAGE', 'IMAGE')])
+    g.link(ks, 0, dec, 'samples'); g.link(vae, 0, dec, 'vae')
+    stitch = g.node('InpaintStitchImproved', (1380, 860), (300, 60), None,
+                    inputs=[I('stitcher', 'STITCHER'), I('inpainted_image', 'IMAGE')], outputs=[('image', 'IMAGE')],
+                    title='Paste the hand back')
+    g.link(crop, 0, stitch, 'stitcher'); g.link(dec, 0, stitch, 'inpainted_image')
+    save = g.node('SaveImage', (1860, 0), (440, 680), ['Paperdoll/Elowen/hand-'],
+                  inputs=[I('images', 'IMAGE'), W('filename_prefix', 'STRING')], title='Save hand shapes')
+    g.link(stitch, 0, save, 'images'); g.link(fname, 0, save, 'filename_prefix')
+    prev = g.node('PreviewImage', (1860, 720), (440, 420), [], inputs=[I('images', 'IMAGE')], title='Hand crops as edited')
+    g.link(dec, 0, prev, 'images')
+    g.group(title.split(' (')[0], (-20, -60, 2340, 1240))
+    g.save('paperdoll-4b-hand-shape-from-guide-qwen-image-2.1.json' if guided else 'paperdoll-4-hand-shapes-qwen-image-2.1.json')
+
+
 # ---- 3: body parts, See-through layers + DWPose keypoints ------------------------------------------------------------
 
 def parts_workflow():
@@ -309,3 +406,5 @@ if __name__ == '__main__':
     base_workflow()
     expression_workflow()
     parts_workflow()
+    hand_workflow()
+    hand_workflow(guided=True)

@@ -21,6 +21,10 @@
     <span class="sep"></span>
     <button id="btn-test" title="Play the test poses on the character, to check the rig">Test the rig</button>
     <button id="btn-sheet" title="All the test poses side by side">Pose sheet</button>
+    <span class="sep"></span>
+    <label class="filebtn" title="Set the key's pose from an OpenPose or DWPose keypoints file, or one saved by the openpose-editor">Pose from a file…<input id="file-pose" type="file" accept=".json,application/json" hidden></label>
+    <label class="filebtn" title="Show a picture behind the character to pose it over">Trace over a picture…<input id="file-trace" type="file" accept="image/*" hidden></label>
+    <button id="btn-trace-off" title="Take the picture away" hidden>No picture</button>
     <span id="msg" class="msg" role="status"></span>
 </header>
 
@@ -68,7 +72,7 @@
         <div id="hint" class="hint-top">Point at the body to see its parts. Click a part and drag to pose it.</div>
         <canvas id="stage"></canvas>
         <div id="tip" class="tip" hidden></div>
-        <div class="hint">Drag a forearm or hand to move the whole arm. Drag the head, body, an upper arm or a leg to turn it at its joint. Shift+drag moves the whole body. Each change goes into the key at the current time. Ctrl+Z undoes, Ctrl+Y redoes.</div>
+        <div class="hint">Drag a hand to move the whole arm; Alt+drag a hand to turn it at the wrist. Drag the head, body, an upper arm, forearm or leg to turn it at its joint. Shift+drag moves the whole body. Each change goes into the key at the current time. Ctrl+Z undoes, Ctrl+Y redoes.</div>
     </section>
 
     <section class="side" id="right">
@@ -81,6 +85,7 @@
         <p class="small">Left and right are the character's own: facing you, their left arm is on your right.</p>
         <h3 id="key-title">Key</h3>
         <div id="channels"></div>
+        <div id="hands"></div>
         <div id="layers"></div>
     </section>
 </main>
@@ -107,6 +112,8 @@
         <div class="row">
             <label class="filebtn primary">Picture…<input id="rp-pic" type="file" accept="image/*" hidden></label>
             <label class="filebtn">DWPose keypoints…<input id="rp-pose" type="file" accept=".json" hidden></label>
+            <label class="filebtn" title="The master again with one hand changed (from the hand-pose workflow): it becomes a hand shape a clip can switch to">Hand shape…<input id="rp-hand" type="file" accept="image/*" hidden></label>
+            <input id="rp-handname" placeholder="Hand shape name, e.g. fist" size="14">
             <label class="filebtn" title="For a bald master: the same picture with hair. The hair is split off into front and back layers that move with the head.">Same picture with hair…<input id="rp-haired" type="file" accept="image/*" hidden></label>
             <label class="filebtn" title="A transparent picture of the hair that falls in front, the same size as the master">Front hair…<input id="rp-hairf" type="file" accept="image/png" hidden></label>
             <label class="filebtn" title="A transparent picture of the hair behind the head and body, the same size as the master">Back hair…<input id="rp-hairb" type="file" accept="image/png" hidden></label>

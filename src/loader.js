@@ -56,6 +56,10 @@ export function rigFor(base) {
                 const img = await loadPicture(base + encodeURIComponent(p.file));
                 if (img) images[p.name] = img; else missing.push(p.file);
             }));
+            await Promise.all(Object.entries(rig.hands || {}).flatMap(([shape, byHand]) => Object.entries(byHand).map(async ([part, pic]) => {
+                const img = await loadPicture(base + encodeURIComponent(pic.file));
+                if (img) images[`${part}:${shape}`] = img; else missing.push(pic.file);
+            })));
             if (missing.length) problems.push(`Could not load ${missing.join(', ')}.`);
             const mask = rig.face?.mask ? await loadPicture(base + encodeURIComponent(rig.face.mask)) : null;
             return { rig, images, mask, problems, base };

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { newClip, setChannel, addKey, deleteKey, setLayer, setOrder, setTarget, setKind, setSeconds, cleanClip, compile, keyIndexAt } from '../src/clip-edit.js';
 import { sampleClip } from '../src/rig-core.js';
 import { makeZip, crc32 } from '../src/zip.js';
-import { removeBackground, buildRig, standardJoints, jointsFromPose, moveJoint, guessFacing, paintLabels, LABELS, splitHair } from '../src/cutout.js';
+import { removeBackground, buildRig, standardJoints, jointsFromPose, moveJoint, guessFacing, paintLabels, LABELS, splitHair, handShape } from '../src/cutout.js';
 import { readRig, readClip, poseBones, apply } from '../src/rig-core.js';
 import { TEST_POSES } from '../src/rig-test.js';
 
@@ -99,6 +99,19 @@ test('rigging a picture in the browser code: background keyed out, parts cut, ri
     assert.ok(rig.face && files.find(f => f.name === 'face_mask.png'));
     const lower = files.find(f => f.name === 'arm_L_lower.png').image;
     assert.ok(lower.data.some((v, i) => i % 4 === 3 && v > 0), 'the left forearm has pixels');
+    assert.ok(rig.parts.some(p => p.name === 'hand_R' && p.bone === 'hand_R') && rig.parts.some(p => p.name === 'hand_L'), 'hands are parts of their own');
+    assert.ok(rig.joints.hand_tip_R, 'the hand end is measured');
+
+    // A copy of the picture with a bigger right hand becomes a hand shape for the right hand.
+    const other = { width: w, height: h, data: new Uint8ClampedArray(cut.data) };
+    const wr = j.wrist_R, el = j.elbow_R;
+    const c = [wr[0] + (wr[0] - el[0]) * 0.3, wr[1] + (wr[1] - el[1]) * 0.3];
+    for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) if (x * x + y * y <= 49) other.data.set([200, 120, 100, 255], ((Math.round(c[1]) + y) * w + Math.round(c[0]) + x) * 4);
+    const built = buildRig(cut, j, 'Stick');
+    const shape = handShape(cut, other, built.rig, built.cut.labels);
+    assert.equal(shape.hand, 'hand_R');
+    assert.ok(shape.image.width >= 14 && shape.offset[0] <= c[0] - 6);
+    assert.ok(handShape(cut, cut, built.rig, built.cut.labels).problem, 'an unchanged copy is refused');
 
     // A brush stroke moves pixels between parts, and the changes can be put back.
     const cut2 = buildRig(cut, j, 'Stick').cut;

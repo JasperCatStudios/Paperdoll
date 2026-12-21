@@ -53,11 +53,12 @@ LEGS = {'legwear', 'footwear'}
 TAIL = {'tail'}
 WINGS = {'wings'}
 
-DRAW_ORDER = ['wings', 'hair_back', 'tail', 'arm_L_upper', 'arm_L_lower', 'leg_L', 'leg_R', 'torso',
-              'head', 'hair_front', 'arm_R_upper', 'arm_R_lower']
+DRAW_ORDER = ['wings', 'hair_back', 'tail', 'arm_L_upper', 'arm_L_lower', 'hand_L', 'leg_L', 'leg_R', 'torso',
+              'head', 'hair_front', 'arm_R_upper', 'arm_R_lower', 'hand_R']
 BONE_OF = {'wings': 'torso', 'hair_back': 'head', 'tail': 'root', 'arm_L_upper': 'upper_arm_L',
            'arm_L_lower': 'forearm_L', 'leg_L': 'thigh_L', 'leg_R': 'thigh_R', 'torso': 'torso',
-           'head': 'head', 'hair_front': 'head', 'arm_R_upper': 'upper_arm_R', 'arm_R_lower': 'forearm_R'}
+           'head': 'head', 'hair_front': 'head', 'arm_R_upper': 'upper_arm_R', 'arm_R_lower': 'forearm_R',
+           'hand_R': 'hand_R', 'hand_L': 'hand_L'}
 
 
 def fail(msg):
@@ -441,6 +442,31 @@ def parts_from_cutout(img, j):
     return parts, face
 
 
+def split_hands(parts, j):
+    """Each hand becomes a part of its own, turning at the wrist: the lower arm's pixels past the wrist. The hand also
+    keeps the end of the forearm, so a turned wrist shows no gap. Returns the hand ends (joints hand_tip_R/L)."""
+    tips = {}
+    for side in ('R', 'L'):
+        low = parts.get(f'arm_{side}_lower')
+        if low is None:
+            continue
+        e, wr = j['elbow_' + side], j['wrist_' + side]
+        h, w = low.shape[:2]
+        py, px = np.mgrid[0:h, 0:w].astype(np.float32)
+        vx, vy = wr[0] - e[0], wr[1] - e[1]
+        t = ((px - e[0]) * vx + (py - e[1]) * vy) / ((vx * vx + vy * vy) or 1.0)
+        a = low[..., 3] > 8
+        hand = a & (t >= 1.0)
+        if hand.sum() < 20:
+            continue
+        parts[f'hand_{side}'] = masked(low, hand | (a & (t >= 0.88)))
+        parts[f'arm_{side}_lower'] = masked(low, a & ~hand)
+        far = float(t[hand].max()) - 1.0
+        if far > 0.05:
+            tips[f'hand_tip_{side}'] = (wr[0] + vx * far, wr[1] + vy * far)
+    return tips
+
+
 def guess_facing(j):
     span = abs(j['shoulder_L'][0] - j['shoulder_R'][0]) or 1
     off = (j['nose'][0] - j['neck'][0]) / span
@@ -456,9 +482,9 @@ def write_rig(parts, face_skin, j, size, out, name, facing, source):
     preview = np.zeros((size[1], size[0], 4), np.uint8)
     order = DRAW_ORDER
     if facing == 'front':
-        order = [p for p in DRAW_ORDER if p not in ('arm_L_upper', 'arm_L_lower')]
+        order = [p for p in DRAW_ORDER if p not in ('arm_L_upper', 'arm_L_lower', 'hand_L')]
         i = order.index('arm_R_upper')
-        order[i:i] = ['arm_L_upper', 'arm_L_lower']
+        order[i:i] = ['arm_L_upper', 'arm_L_lower', 'hand_L']
     for part in order:
         arr = parts.get(part)
         if arr is None:
@@ -502,7 +528,7 @@ def write_rig(parts, face_skin, j, size, out, name, facing, source):
         'size': list(size),
         'facing': facing,
         'source': source,
-        'joints': {k: [round(v[0], 1), round(v[1], 1)] for k, v in j.items() if k in NEEDED},
+        'joints': {k: [round(v[0], 1), round(v[1], 1)] for k, v in j.items() if k in NEEDED or k.startswith('hand_tip_')},
         'anchors': anchors,
         'parts': entries,
     }
@@ -540,6 +566,7 @@ def main(argv=None):
     ap.add_argument('--hair-front', help='optional: a transparent picture of the hair that falls in front, same size as the master')
     ap.add_argument('--hair-back', help='optional: a transparent picture of the hair behind the head and body, same size as the master')
     ap.add_argument('--size', help='master size WxH when --master is not given, e.g. 832x1216')
+    ap.add_argument('--no-hands', action='store_true', help='keep each hand on its forearm (no wrist turn, no hand shapes)')
     args = ap.parse_args(argv)
 
     if bool(args.layers) == bool(args.cutout):
@@ -573,6 +600,8 @@ def main(argv=None):
         if (hair.shape[1], hair.shape[0]) != tuple(size):
             fail(f"{path} is {hair.shape[1]} x {hair.shape[0]}; the hair picture must be the size of the master ({size[0]} x {size[1]}).")
         parts[part] = hair
+    if not args.no_hands:
+        j.update(split_hands(parts, j))
     j['hips'] = lerp(j['hip_R'], j['hip_L'], 0.5)
     facing = guess_facing(j) if args.facing == 'auto' else args.facing
     rig = write_rig(parts, face, j, size, args.out, args.name, facing, source)

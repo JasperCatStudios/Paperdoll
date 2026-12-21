@@ -14,6 +14,7 @@
   "solo": [
     {
       "t": 0,
+      "hands": { "hand_L": "wave" },
       "upper_arm_L": 0,
       "forearm_L": 0,
       "head": 0,

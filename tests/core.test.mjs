@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as spec from '../src/rig-spec.js';
 import {
     readRig, readClip, poseBones, reach, anchorAt, apply, sampleClip, findClip, pairDrawOrder, placeMatrix, invert,
-    idleChannels, mixChannels,
+    idleChannels, mixChannels, channelsFromJoints, readPoseFile,
 } from '../src/rig-core.js';
 import { splitSpeakers, soloTags, soloActions, pairLabel } from '../src/tags.js';
 
@@ -188,4 +188,38 @@ test('the back person\'s arm can be drawn over the person in front', () => {
         { key: 'l', parts: ['torso', 'head'] },
     ]);
     assert.deepEqual(order.map(x => `${x.key}.${x.part}`), ['f.torso', 'l.torso', 'l.head', 'f.arm_L_lower']);
+});
+
+test('hands turn at the wrist, take shapes from a clip, and a pose file poses a rig', () => {
+    const raw = json('demo/rig/rig.json');
+    const { rig } = readRig({ ...raw, hands: { fist: { hand_R: { file: 'hand_R.png', offset: [1, 2] } }, 'Bad Name!': {} } });
+    assert.ok(rig.parts.some(p => p.name === 'hand_R' && p.bone === 'hand_R'), 'the demo has a right hand');
+    assert.deepEqual(rig.hands.fist.hand_R.offset, [1, 2]);
+    assert.ok(rig.joints.hand_tip_R, 'the hand has an end');
+    // Turning the wrist moves the hand's end and not the wrist.
+    const mats = poseBones(rig, { hand_R: 40 });
+    const wrist = apply(mats.hand_R, rig.joints.wrist_R), tip = apply(mats.hand_R, rig.joints.hand_tip_R);
+    near(wrist[0], rig.joints.wrist_R[0], 1e-6, 'wrist x');
+    assert.ok(Math.hypot(tip[0] - rig.joints.hand_tip_R[0], tip[1] - rig.joints.hand_tip_R[1]) > 5, 'the hand turned');
+    // A clip key switches a hand shape from its time on.
+    const { clip, problems } = readClip({ clip: 'grab', seconds: 2, loop: false, solo: [{ t: 0, hands: { hand_R: 'fist' } }, { t: 1, hands: { hand_R: 'normal' } }] });
+    assert.deepEqual(problems, []);
+    assert.equal(sampleClip(clip, 'solo', 0.5).hands.hand_R, 'fist');
+    assert.equal(sampleClip(clip, 'solo', 1.5).hands.hand_R, undefined);
+    // Joints posed by some channels give those channels back.
+    const want = { upper_arm_R: 35, forearm_R: -20, upper_arm_L: -50, forearm_L: 30, head: 8, thigh_R: 12, shin_L: -15, root_rot: 6 };
+    const posed = poseBones(rig, want);
+    const joints = {};
+    for (const b of ['torso', 'head', 'upper_arm_R', 'forearm_R', 'upper_arm_L', 'forearm_L', 'thigh_R', 'shin_R', 'thigh_L', 'shin_L']) {
+        const names = spec.BONES.find(x => x.name === b);
+        joints[names.pivot] = apply(posed[b], rig.joints[names.pivot]);
+        joints[names.tip] = apply(posed[b], rig.joints[names.tip]);
+    }
+    delete joints.hips;
+    const got = channelsFromJoints(rig, joints);
+    for (const [c, v] of Object.entries(want)) near(got[c], v, 0.6, c);
+    // openpose-editor files and DWPose files both read.
+    assert.deepEqual(readPoseFile({ width: 10, height: 10, keypoints: [[1, 2], [3, 4]] }), { nose: [1, 2], neck: [3, 4] });
+    const dw = readPoseFile([{ canvas_width: 100, canvas_height: 200, people: [{ pose_keypoints_2d: [0.5, 0.25, 1, 0.5, 0.5, 1, 0, 0, 0] }] }]);
+    assert.deepEqual(dw, { nose: [50, 50], neck: [50, 100] });
 });

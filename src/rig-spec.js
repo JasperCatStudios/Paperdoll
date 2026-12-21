@@ -28,7 +28,8 @@ export const OPENPOSE_18 = [
 
 /**
  * Bones: each turns around its `pivot` joint and points at its `tip`. `hips` is not a keypoint: it is the middle of
- * hip_R and hip_L. Children turn with their parent.
+ * hip_R and hip_L. `hand_tip_R` and `hand_tip_L` (the end of the hand) are optional in rig.json: without them the hand
+ * is taken to go on past the wrist in the forearm's direction. Children turn with their parent.
  */
 export const BONES = [
     { name: 'root', parent: null, pivot: 'hips', tip: 'neck' },
@@ -38,6 +39,8 @@ export const BONES = [
     { name: 'forearm_R', parent: 'upper_arm_R', pivot: 'elbow_R', tip: 'wrist_R' },
     { name: 'upper_arm_L', parent: 'torso', pivot: 'shoulder_L', tip: 'elbow_L' },
     { name: 'forearm_L', parent: 'upper_arm_L', pivot: 'elbow_L', tip: 'wrist_L' },
+    { name: 'hand_R', parent: 'forearm_R', pivot: 'wrist_R', tip: 'hand_tip_R' },
+    { name: 'hand_L', parent: 'forearm_L', pivot: 'wrist_L', tip: 'hand_tip_L' },
     { name: 'thigh_R', parent: 'root', pivot: 'hip_R', tip: 'knee_R' },
     { name: 'shin_R', parent: 'thigh_R', pivot: 'knee_R', tip: 'ankle_R' },
     { name: 'thigh_L', parent: 'root', pivot: 'hip_L', tip: 'knee_L' },
@@ -45,6 +48,9 @@ export const BONES = [
 ];
 
 /** The arms, for reaching: a hand's target is solved by turning these two bones. */
+/** Joints a rig.json may also give. */
+export const EXTRA_JOINTS = ['hand_tip_R', 'hand_tip_L'];
+
 export const ARMS = {
     hand_R: { upper: 'upper_arm_R', lower: 'forearm_R', shoulder: 'shoulder_R', elbow: 'elbow_R', wrist: 'wrist_R' },
     hand_L: { upper: 'upper_arm_L', lower: 'forearm_L', shoulder: 'shoulder_L', elbow: 'elbow_L', wrist: 'wrist_L' },
@@ -65,6 +71,7 @@ export const PARTS = [
     { name: 'tail', bone: 'root', optional: true },
     { name: 'arm_L_upper', bone: 'upper_arm_L' },
     { name: 'arm_L_lower', bone: 'forearm_L' },
+    { name: 'hand_L', bone: 'hand_L', optional: true },
     { name: 'leg_L', bone: 'thigh_L' },
     { name: 'leg_R', bone: 'thigh_R' },
     { name: 'torso', bone: 'torso' },
@@ -73,6 +80,7 @@ export const PARTS = [
     { name: 'hair_front', bone: 'head', optional: true },
     { name: 'arm_R_upper', bone: 'upper_arm_R' },
     { name: 'arm_R_lower', bone: 'forearm_R' },
+    { name: 'hand_R', bone: 'hand_R', optional: true },
 ];
 
 /** Part names from Paperdoll 0.1 (near = the character's right, far = their left), still read in rigs and clips. */
@@ -85,7 +93,7 @@ export const OLD_PART_NAMES = {
 export function partOrder(facing) {
     const names = PARTS.map(p => p.name);
     if (facing !== 'front') return names;
-    const arms = ['arm_L_upper', 'arm_L_lower'];
+    const arms = ['arm_L_upper', 'arm_L_lower', 'hand_L'];
     const rest = names.filter(n => !arms.includes(n));
     rest.splice(rest.indexOf('arm_R_upper'), 0, ...arms);
     return rest;
@@ -116,11 +124,13 @@ export const FITTED_BONES = ['upper_arm_R', 'forearm_R', 'upper_arm_L', 'forearm
 export const PART_LABELS = {
     wings: 'Wings', hair_back: 'Back hair', tail: 'Tail', arm_L_upper: 'Left upper arm', arm_L_lower: 'Left forearm and hand',
     leg_L: 'Left leg', leg_R: 'Right leg', torso: 'Body', head: 'Head', face: 'Face', hair_front: 'Front hair',
-    arm_R_upper: 'Right upper arm', arm_R_lower: 'Right forearm and hand',
+    arm_R_upper: 'Right upper arm', arm_R_lower: 'Right forearm and hand', hand_R: 'Right hand', hand_L: 'Left hand',
 };
+/** A rig with hands of their own: the forearm part is only the forearm. */
+export const LOWER_ARM_ALONE = { arm_R_lower: 'Right forearm', arm_L_lower: 'Left forearm' };
 export const BONE_LABELS = {
     root: 'Whole body', torso: 'Body (bends at the hips)', head: 'Head', upper_arm_R: 'Right upper arm', forearm_R: 'Right forearm',
-    upper_arm_L: 'Left upper arm', forearm_L: 'Left forearm', thigh_R: 'Right leg', shin_R: 'Right shin', thigh_L: 'Left leg', shin_L: 'Left shin',
+    upper_arm_L: 'Left upper arm', forearm_L: 'Left forearm', hand_R: 'Right wrist', hand_L: 'Left wrist', thigh_R: 'Right leg', shin_R: 'Right shin', thigh_L: 'Left leg', shin_L: 'Left shin',
 };
 
 export const PART_NAMES = PARTS.map(p => p.name);
@@ -140,6 +150,8 @@ export const ANCHORS = {
     hips: { bone: 'root', joint: 'hips' },
     hand_R: { bone: 'forearm_R', joint: 'wrist_R' },
     hand_L: { bone: 'forearm_L', joint: 'wrist_L' },
+    palm_R: { bone: 'hand_R' },
+    palm_L: { bone: 'hand_L' },
     elbow_R: { bone: 'upper_arm_R', joint: 'elbow_R' },
     elbow_L: { bone: 'upper_arm_L', joint: 'elbow_L' },
 };

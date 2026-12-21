@@ -14,13 +14,21 @@
 import { RIG_VERSION, JOINTS, STANDARD_POSES, partOrder } from './rig-spec.js';
 
 /** The parts a cut assigns pixels to; index 0 is "not part of the character". */
-export const LABELS = ['', 'torso', 'head', 'arm_R_upper', 'arm_R_lower', 'arm_L_upper', 'arm_L_lower', 'leg_R', 'leg_L'];
+export const LABELS = ['', 'torso', 'head', 'arm_R_upper', 'arm_R_lower', 'arm_L_upper', 'arm_L_lower', 'leg_R', 'leg_L', 'hand_R', 'hand_L'];
 const L = Object.fromEntries(LABELS.map((n, i) => [n, i]));
 
 const BONE_OF = {
     arm_L_upper: 'upper_arm_L', arm_L_lower: 'forearm_L', leg_L: 'thigh_L', leg_R: 'thigh_R', torso: 'torso',
     head: 'head', arm_R_upper: 'upper_arm_R', arm_R_lower: 'forearm_R', hair_front: 'head', hair_back: 'head',
+    hand_R: 'hand_R', hand_L: 'hand_L',
 };
+
+/** How far along the forearm (elbow 0, wrist 1) a pixel is. */
+function along(x, y, e, wr) {
+    const vx = wr[0] - e[0], vy = wr[1] - e[1];
+    const l2 = vx * vx + vy * vy || 1;
+    return ((x - e[0]) * vx + (y - e[1]) * vy) / l2;
+}
 
 export function standardJoints(width, height, facing = 'right') {
     const std = STANDARD_POSES[facing === 'front' ? 'front' : 'right'];
@@ -208,7 +216,7 @@ export function tidyLabels(labels, w, h) {
  * - Legs: everything below the hip line, split by which leg it is nearest.
  * - Body: the rest, from the neck to the hips.
  */
-export function cutLabels(img, j) {
+export function cutLabels(img, j, { hands = true } = {}) {
     const { width: w, height: h, data } = img;
     const n = w * h;
     const alpha = new Uint8Array(n);
@@ -237,13 +245,13 @@ export function cutLabels(img, j) {
         const r = armRadius(free, w, h, s, e, wr, upperLen);
         const start = lerp(s, e, 0.16);
         const handEnd = lerp(e, wr, 1 + 0.9 * Math.min(1, upperLen / Math.max(lowerLen, 1)));
-        const up = L[`arm_${side}_upper`], low = L[`arm_${side}_lower`];
+        const up = L[`arm_${side}_upper`], low = L[`arm_${side}_lower`], hand = L[`hand_${side}`];
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
             const p = y * w + x;
             if (!free[p]) continue;
             const dUp = segDist(x, y, start, e), dLow = segDist(x, y, e, handEnd);
             if (Math.min(dUp, dLow) > r) continue;
-            labels[p] = dLow < dUp ? low : up;
+            labels[p] = dLow < dUp ? (hands && along(x, y, e, wr) >= 1 ? hand : low) : up;
         }
     }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -326,7 +334,7 @@ export function buildRig(img, joints, name = '', opts = {}) {
     const problems = [];
     for (const k of JOINTS) if (!joints[k]) problems.push(`The ${k} joint is not placed.`);
     if (problems.length) return { rig: null, files: [], problems, cut: null };
-    const cut = opts.labels ? { labels: opts.labels, face: opts.face || new Uint8Array(img.width * img.height) } : cutLabels(img, joints);
+    const cut = opts.labels ? { labels: opts.labels, face: opts.face || new Uint8Array(img.width * img.height) } : cutLabels(img, joints, { hands: opts.hands !== false });
     const { width: w, height: h } = img;
     const facing = opts.facing || guessFacing(joints);
     const files = [];
@@ -361,9 +369,13 @@ export function buildRig(img, joints, name = '', opts = {}) {
         if (!label) continue;
         // The head also keeps a thin band of the body under the neck line, so a tilted head shows no gap.
         // Likewise the body keeps a band of the legs under the hip line, so a lean shows no gap at the waist.
+        // A hand keeps the end of its forearm, so a turned wrist shows no gap.
+        const wristBand = (side) => (p) => cut.labels[p] === L[`arm_${side}_lower`] && along(p % w, (p / w) | 0, joints[`elbow_${side}`], joints[`wrist_${side}`]) >= 0.88;
         const test = part === 'head' ? (p) => cut.labels[p] === label || (cut.labels[p] === L.torso && neckBand(p))
             : part === 'torso' ? (p) => cut.labels[p] === label || ((cut.labels[p] === L.leg_R || cut.labels[p] === L.leg_L) && hipBand(p))
-                : (p) => cut.labels[p] === label;
+                : part === 'hand_R' || part === 'hand_L' ? ((band) => (p) => cut.labels[p] === label || band(p))(wristBand(part.slice(-1)))
+                    : (p) => cut.labels[p] === label;
+        if ((part === 'hand_R' || part === 'hand_L') && !cut.labels.some(v => v === label)) continue;
         const box = bboxOf(test, w, h);
         if (!box) { if (part === 'torso' || part === 'head') problems.push(`The ${part} came out empty: check the joints.`); continue; }
         files.push({ name: `${part}.png`, image: crop(img, test, box) });
@@ -374,6 +386,14 @@ export function buildRig(img, joints, name = '', opts = {}) {
         joints: Object.fromEntries(JOINTS.map(k => [k, joints[k].map(v => Math.round(v * 10) / 10)])),
         anchors: {}, parts,
     };
+    // Where each hand ends: its farthest pixel along the forearm, so the wrist turns the hand the way it points.
+    for (const side of ['R', 'L']) {
+        const label = L[`hand_${side}`];
+        const e = joints[`elbow_${side}`], wr = joints[`wrist_${side}`];
+        let best = 0;
+        for (let p = 0; p < w * h; p++) if (cut.labels[p] === label) best = Math.max(best, along(p % w, (p / w) | 0, e, wr) - 1);
+        if (best > 0.05) rig.joints[`hand_tip_${side}`] = [wr[0] + (wr[0] - e[0]) * best, wr[1] + (wr[1] - e[1]) * best].map(v => Math.round(v * 10) / 10);
+    }
     const headTest = (p) => cut.labels[p] === L.head || (opts.hairFront?.data[p * 4 + 3] > 8) || (opts.hairBack?.data[p * 4 + 3] > 8);
     const headBox = bboxOf(headTest, w, h, 0);
     if (headBox) rig.anchors.head_top = [Math.round(joints.nose[0]), headBox[1]];
@@ -437,4 +457,56 @@ export function splitHair(bald, haired, tolerance = 28) {
         for (let c = 0; c < 4; c++) to.data[p * 4 + c] = haired.data[p * 4 + c];
     }
     return { front, back, pixels };
+}
+
+/**
+ * A hand shape from a second copy of the master where only a hand was changed (by the hand-pose workflow): the
+ * picture of that hand, to swap in when a clip asks for the shape. The hand is what changed near the wrist, plus what
+ * was hand and still is. Which hand changed is worked out unless `hand` says.
+ *
+ * @param {{ width, height, data }} master the master, background removed
+ * @param {{ width, height, data }} other the copy with the new hand, background removed
+ * @param {object} rig the rig built from the master (its joints)
+ * @param {Uint8Array} labels the master's cut
+ * @param {'hand_R'|'hand_L'} [hand]
+ * @returns {{ hand: string, image: object, offset: number[] } | { problem: string }}
+ */
+export function handShape(master, other, rig, labels, hand, tolerance = 28) {
+    const { width: w, height: h } = master;
+    if (other.width !== w || other.height !== h) return { problem: `The picture must be ${w} × ${h} like the master.` };
+    const j = rig.joints;
+    const zone = (side) => {
+        const e = j[`elbow_${side}`], wr = j[`wrist_${side}`];
+        const reach = 1.6 * Math.hypot(wr[0] - e[0], wr[1] - e[1]);
+        return { cx: wr[0] + (wr[0] - e[0]) * 0.3, cy: wr[1] + (wr[1] - e[1]) * 0.3, r: reach };
+    };
+    const changedAt = (p) => {
+        const a = other.data[p * 4 + 3] > 8, b = master.data[p * 4 + 3] > 8;
+        if (a !== b) return a; // new pixels count; pixels that went away are simply not in the new hand
+        if (!a) return false;
+        let d = 0;
+        for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(other.data[p * 4 + c] - master.data[p * 4 + c]));
+        return d > tolerance;
+    };
+    const count = (side) => {
+        const z = zone(side);
+        let n = 0;
+        for (let y = Math.max(0, Math.floor(z.cy - z.r)); y < Math.min(h, z.cy + z.r); y++) for (let x = Math.max(0, Math.floor(z.cx - z.r)); x < Math.min(w, z.cx + z.r); x++) {
+            if ((x - z.cx) ** 2 + (y - z.cy) ** 2 <= z.r * z.r && changedAt(y * w + x)) n++;
+        }
+        return n;
+    };
+    const side = hand ? hand.slice(-1) : (count('R') >= count('L') ? 'R' : 'L');
+    const z = zone(side);
+    const label = L[`hand_${side}`];
+    const keep = new Uint8Array(w * h);
+    let n = 0;
+    for (let y = Math.max(0, Math.floor(z.cy - z.r)); y < Math.min(h, z.cy + z.r); y++) for (let x = Math.max(0, Math.floor(z.cx - z.r)); x < Math.min(w, z.cx + z.r); x++) {
+        const p = y * w + x;
+        if ((x - z.cx) ** 2 + (y - z.cy) ** 2 > z.r * z.r || other.data[p * 4 + 3] <= 8) continue;
+        if (labels[p] === label || changedAt(p)) { keep[p] = 1; n++; }
+    }
+    if (n < 30) return { problem: 'Nothing changed near either hand: is this the same picture with a new hand?' };
+    const box = bboxOf(p => keep[p], w, h);
+    return { hand: `hand_${side}`, image: crop(other, p => keep[p], box), offset: [box[0], box[1]] };
 }

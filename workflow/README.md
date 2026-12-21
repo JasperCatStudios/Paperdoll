@@ -1,6 +1,6 @@
 # ComfyUI workflows
 
-Three workflows take a character from nothing to a Paperdoll rig. Drag a `.json` file onto ComfyUI to load it; each
+Three workflows take a character from nothing to a Paperdoll rig, and a fourth makes extra hand shapes. Drag a `.json` file onto ComfyUI to load it; each
 one has a **Read me** note with its steps.
 
 | Workflow | What it makes | Nodes from |
@@ -8,6 +8,8 @@ one has a **Read me** note with its steps.
 | [paperdoll-1-master-sdxl-openpose.json](paperdoll-1-master-sdxl-openpose.json) | The neutral master picture, 832 × 1216, in the shared pose | ComfyUI core, comfyui_controlnet_aux (DWPose check) |
 | [paperdoll-2-expressions-qwen-image-2.1.json](paperdoll-2-expressions-qwen-image-2.1.json) | Every expression from the master, changing only the masked face | ComfyUI core (Qwen Image 2.1, text), ComfyUI-Easy-Use (`easy promptLine`), ComfyUI-Inpaint-CropAndStitch |
 | [paperdoll-3-parts-seethrough-dwpose.json](paperdoll-3-parts-seethrough-dwpose.json) | The joints, a background-free cutout, and See-through's layers, for `tools/build_rig.py` | comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-See-through |
+| [paperdoll-4-hand-shapes-qwen-image-2.1.json](paperdoll-4-hand-shapes-qwen-image-2.1.json) | Hand shapes (fist, point, peace...) from the master, changing only the masked hand, from a list of words | ComfyUI core (Qwen Image 2.1), ComfyUI-Easy-Use (`easy promptLine`), ComfyUI-Inpaint-CropAndStitch |
+| [paperdoll-4b-hand-shape-from-guide-qwen-image-2.1.json](paperdoll-4b-hand-shape-from-guide-qwen-image-2.1.json) | One hand shape matched to a hand depth map from [`hands/`](hands/) | ComfyUI core (Qwen Image 2.1), ComfyUI-Inpaint-CropAndStitch |
 
 Every node pack above except **ComfyUI-See-through** is installed by ComfyUI-Easy-Install (Pixaroma Community
 Edition). See-through installs from ComfyUI-Manager (jtydhr88/ComfyUI-See-through). Without it, bypass that group in
@@ -23,6 +25,13 @@ workflow 3 and build the rig in quick mode.
 - `paperdoll-pose-keypoints.json`: the joint positions drawn in both files, in pixels.
 
 Copy the PNGs into `ComfyUI/input/` to pick them in the Load Image node.
+
+## Hand guides
+
+[`hands/`](hands/) holds 31 hand depth maps (lighter is nearer) and a mirrored copy of each, for workflow 4b. They are
+from [sd-webui-depth-lib](https://github.com/jexom/sd-webui-depth-lib) by Evgeny Chertenko (Jexom), MIT licence
+(`hands/LICENSE-depth-lib.txt`), put on a black background. Copy the folder into `ComfyUI/input/` to pick them in the
+**Hand guide** node. The prompts and steps are in [prompts/qwen-image-2.1-hands.md](../prompts/qwen-image-2.1-hands.md).
 
 ## After the workflows
 

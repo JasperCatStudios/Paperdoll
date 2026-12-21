@@ -112,14 +112,14 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     await wait(30);
     assert.ok(Math.abs(Number($('input[data-chan="upper_arm_L"]').value) - after) < 0.01, 'Ctrl+Y redid it');
 
-    // Dragging the right forearm pulls the hand: both the upper arm and the forearm change.
+    // Dragging the right hand pulls the arm: both the upper arm and the forearm change.
     const r0 = [Number($('input[data-chan="upper_arm_R"]').value), Number($('input[data-chan="forearm_R"]').value)];
     let hand = null;
     for (let y = 60; y < 600 && !hand; y += 4) for (let x = 0; x < 900 && !hand; x += 4) {
         stage.dispatchEvent(ev('pointermove', x, y));
-        if (/Right forearm/.test($('#tip').textContent) && !$('#tip').hidden) hand = [x, y];
+        if (/^Right hand/.test($('#tip').textContent) && !$('#tip').hidden) hand = [x, y];
     }
-    assert.ok(hand, 'pointing at the right forearm names it');
+    assert.ok(hand, 'pointing at the right hand names it');
     stage.dispatchEvent(ev('pointerdown', hand[0], hand[1]));
     stage.dispatchEvent(ev('pointermove', hand[0] - 40, hand[1] - 70));
     stage.dispatchEvent(ev('pointerup', hand[0] - 40, hand[1] - 70));
@@ -127,6 +127,28 @@ test('the animator loads, edits a pair clip by dragging, saves and sends it', { 
     const r1 = [Number($('input[data-chan="upper_arm_R"]').value), Number($('input[data-chan="forearm_R"]').value)];
     assert.ok(r1[0] !== r0[0] && r1[1] !== r0[1], 'the whole arm followed the hand');
     $('#btn-undo').click();
+    await wait(30);
+    // Alt+drag on the hand turns the wrist only.
+    const w0 = Number($('input[data-chan="hand_R"]').value);
+    stage.dispatchEvent(ev('pointerdown', hand[0], hand[1], { altKey: true }));
+    stage.dispatchEvent(ev('pointermove', hand[0] + 30, hand[1] + 10, { altKey: true }));
+    stage.dispatchEvent(ev('pointerup', hand[0] + 30, hand[1] + 10, { altKey: true }));
+    await wait(30);
+    assert.notEqual(Number($('input[data-chan="hand_R"]').value), w0, 'the wrist turned');
+    assert.equal(Number($('input[data-chan="forearm_R"]').value), r0[1], 'the forearm stayed');
+    $('#btn-undo').click();
+    await wait(30);
+
+    // A pose file (openpose-editor format) poses the key.
+    const poseFile = $('#file-pose');
+    const kp = [[440, 178], [410, 282], [325, 298], [200, 300], [90, 300], [476, 292], [520, 458], [560, 610], [368, 612], [352, 862], [335, 1110], [452, 608], [470, 856], [488, 1100], [0, 0], [0, 0], [0, 0], [0, 0]];
+    Object.defineProperty(poseFile, 'files', { configurable: true, value: [new File([JSON.stringify({ width: 832, height: 1216, keypoints: kp })], 'arm-out.json')] });
+    poseFile.dispatchEvent(new window.Event('change'));
+    await wait(100);
+    assert.match($('#msg').textContent, /Posed the key/);
+    assert.ok(Math.abs(Number($('input[data-chan="upper_arm_R"]').value)) > 30, 'the right arm went out');
+    $('#btn-undo').click();
+    await wait(30);
 
     // Layers: put the partner's left forearm over the lead from 0 s.
     $('input[name="role"][value="follow"]').checked = true;
