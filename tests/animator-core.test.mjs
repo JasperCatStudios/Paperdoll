@@ -159,6 +159,10 @@ test('a T-pose rig is fitted so clips start from the standard pose, and old part
     const wrist = apply(mats.forearm_R, t.wrist_R);
     const want = j.wrist_R;
     assert.ok(Math.hypot(wrist[0] - want[0], wrist[1] - want[1]) < 25, `the right wrist comes down to the standard pose (${wrist})`);
+    // The hand comes down with the forearm: it keeps pointing the way the forearm points.
+    const elbow = apply(mats.upper_arm_R, t.elbow_R), tip = apply(mats.hand_R, rig.joints.hand_tip_R);
+    const fore = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]), hand = Math.atan2(tip[1] - wrist[1], tip[0] - wrist[0]);
+    assert.ok(Math.abs(fore - hand) < 0.05, 'the hand follows the fitted forearm');
     const raw2 = { ...raw, fit: false };
     const plain = apply(poseBones(readRig(raw2).rig, {}).forearm_R, t.wrist_R);
     assert.ok(Math.hypot(plain[0] - t.wrist_R[0], plain[1] - t.wrist_R[1]) < 1e-6, 'fit: false keeps the picture as drawn');

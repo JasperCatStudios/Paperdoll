@@ -200,7 +200,7 @@ export function fitToStandard(rig) {
     const worldTurn = {};
     const out = {};
     for (const b of BONES) {
-        let turn = 0;
+        let turn = b.parent ? worldTurn[b.parent] : 0; // a bone that is not fitted (a hand) just follows its parent
         if (FITTED_BONES.includes(b.name)) {
             const want = sub(stdPt(b.tip), stdPt(b.pivot));
             turn = wrapAngle(Math.atan2(want[1], want[0]) - rig.bones[b.name].angle);
