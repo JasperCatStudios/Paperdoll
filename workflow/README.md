@@ -22,7 +22,11 @@ workflow 3 and build the rig in quick mode.
 - `paperdoll-pose-three-quarter-right-832x1216.png`: the standard pose, turned slightly to the right. Use it for
   everyone who might hug, hold hands or dance with someone.
 - `paperdoll-pose-front-832x1216.png`: square to the viewer, for characters who only ever stand alone.
-- `paperdoll-pose-keypoints.json`: the joint positions drawn in both files, in pixels.
+- `paperdoll-pose-front-hands-832x1216.png` and `paperdoll-pose-three-quarter-right-hands-832x1216.png`: the same
+  poses with relaxed open hands drawn the way DWPose draws hand keypoints, so an OpenPose ControlNet that reads hands
+  (xinsir's SDXL OpenPose) also guides the fingers. If a checkpoint gives worse hands with them, go back to the plain files.
+  `tools/make_hand_poses.py` draws them.
+- `paperdoll-pose-keypoints.json`: the joint positions drawn in the files, in pixels (and the hand points under `hands`).
 
 Copy the PNGs into `ComfyUI/input/` to pick them in the Load Image node.
 
